@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "moonweel-bridge",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "name": "Moonweel Live Bridge",
   "description": "Lightweight live settings, native music HUD, 3D synced lyrics, TAB Moonweel badge, and client-side launcher chat bridge for Moonweel Launcher.",
   "authors": ["Moonweel Network"],

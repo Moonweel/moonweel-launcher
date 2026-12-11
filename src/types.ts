@@ -99,6 +99,7 @@ export interface LauncherSettings {
   musicLyricsPosition?: 'side' | 'front' | 'sky' | 'top' | 'mid' | 'bottom';
   musicLyricsOffsetMs?: number;
   socialTabBadge?: boolean;
+  socialSelfNametag?: boolean;
   socialChatEcho?: boolean;
 }
 
@@ -116,6 +117,7 @@ export interface SocialStateSnapshot {
   messages?: LauncherChatMessage[];
   currentServer?: string;
   tabBadge?: boolean;
+  selfNametag?: boolean;
   chatEcho?: boolean;
   newCount?: number;
 }

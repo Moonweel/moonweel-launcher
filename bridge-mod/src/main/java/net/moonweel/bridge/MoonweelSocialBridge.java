@@ -2,13 +2,17 @@ package net.moonweel.bridge;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.class_11719; // StyleSpriteSource
+import net.minecraft.class_11890; // Avatar
+import net.minecraft.class_1657;  // PlayerEntity
 import net.minecraft.class_2561;  // Text
 import net.minecraft.class_2583;  // Style
 import net.minecraft.class_2960;  // Identifier
 import net.minecraft.class_310;   // MinecraftClient
 import net.minecraft.class_329;   // InGameHud
 import net.minecraft.class_338;   // ChatHud
+import net.minecraft.class_465;   // HandledScreen
 import net.minecraft.class_5250;  // MutableText
+import net.minecraft.class_5498;  // Perspective
 import net.minecraft.class_640;   // PlayerListEntry
 import net.minecraft.class_642;   // ServerInfo
 
@@ -24,9 +28,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Client-side social companion bridge for Moonweel Launcher (v1.0.5):
- *  - Prepends the crisp rounded sapphire Moonweel "M" bitmap icon in TAB (on any server)
- *    for verified players currently running Moonweel Launcher.
+ * Client-side social companion bridge for Moonweel Launcher (v1.0.6):
+ *  - Prepends the crisp rounded sapphire Moonweel "M" bitmap icon in TAB and overhead nametags
+ *    (on any server) for verified players currently running Moonweel Launcher.
+ *  - Shows the local player's own overhead nametag + server belowname line in F5 third-person view.
  *  - Mirrors new Moonweel Launcher-only chat messages locally into Minecraft's chat HUD
  *    (purely client-side addMessage — zero packets sent to any Minecraft server).
  *  - Reports the currently connected server hostname back to config/moonweel-server-now.txt.
@@ -51,6 +56,7 @@ public final class MoonweelSocialBridge {
     private static volatile Set<String> activeUsersLower = Collections.emptySet();
     private static volatile String selfLower = "";
     private static volatile boolean showTabBadge = true;
+    private static volatile boolean showSelfNametag = true;
     private static volatile boolean echoChat = true;
     private static volatile String currentServerLabel = "";
 
@@ -102,6 +108,10 @@ public final class MoonweelSocialBridge {
             Object badgeObj = root.get("showTabBadge");
             if (badgeObj instanceof Boolean b) {
                 showTabBadge = b;
+            }
+            Object selfTagObj = root.get("showSelfNametag");
+            if (selfTagObj instanceof Boolean b) {
+                showSelfNametag = b;
             }
             Object echoObj = root.get("echoChat");
             if (echoObj instanceof Boolean b) {
@@ -193,18 +203,52 @@ public final class MoonweelSocialBridge {
         return root;
     }
 
+    private static boolean isLauncherPlayer(String name) {
+        if (name == null || name.isEmpty()) return false;
+        String low = name.toLowerCase(Locale.ROOT);
+        return low.equals(selfLower) || activeUsersLower.contains(low);
+    }
+
+    private static class_2561 prependBadgeIfMissing(class_2561 original) {
+        String plain = original.getString();
+        if (plain != null && plain.startsWith(BADGE_GLYPH)) {
+            return original;
+        }
+        return createBadgePrefix().method_10852(original);
+    }
+
     /** Called by PlayerListHudMixin on every TAB row render — O(1) lock-free lookup. */
     public static class_2561 decorateTabName(class_640 entry, class_2561 original) {
         if (!showTabBadge || entry == null || original == null) return original;
         GameProfile profile = entry.method_2966();
         if (profile == null) return original;
-        String name = profile.name();
-        if (name == null || name.isEmpty()) return original;
-        String low = name.toLowerCase(Locale.ROOT);
-        if (!low.equals(selfLower) && !activeUsersLower.contains(low)) {
-            return original;
-        }
-        return createBadgePrefix().method_10852(original);
+        if (!isLauncherPlayer(profile.name())) return original;
+        return prependBadgeIfMissing(original);
+    }
+
+    /** Called by PlayerEntityRendererMixin to show local player's own nametag + belowname in F5 third-person. */
+    public static boolean shouldShowSelfNametag(class_11890 entity) {
+        if (!showSelfNametag || entity == null) return false;
+        class_310 mc = class_310.method_1551();
+        if (mc == null || mc.field_1724 == null || entity != mc.field_1724) return false;
+        if (!class_310.method_1498()) return false;
+        if (mc.field_1755 instanceof class_465) return false;
+        if (mc.field_1690 == null) return false;
+        class_5498 persp = mc.field_1690.method_31044();
+        if (persp == null || persp.method_31034()) return false;
+        if (entity.method_5782()) return false;
+        if (entity.method_5756(mc.field_1724)) return false;
+        return true;
+    }
+
+    /** Called by PlayerEntityRendererMixin on every player overhead nametag render — O(1) lock-free lookup. */
+    public static class_2561 decorateOverheadName(class_11890 entity, class_2561 original) {
+        if (!showTabBadge || entity == null || original == null) return original;
+        if (!(entity instanceof class_1657 player)) return original;
+        GameProfile profile = player.method_7334();
+        if (profile == null) return original;
+        if (!isLauncherPlayer(profile.name())) return original;
+        return prependBadgeIfMissing(original);
     }
 
     private static void pushLocalChatMessage(String user, String server, String text) {

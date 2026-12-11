@@ -9,26 +9,7 @@ interface SplashIntroProps {
   onDone: () => void;
 }
 
-const SPARKS = [
-  { left: '10%', top: '76%', size: 2.5, delay: '0.0s', dur: '3.4s', dx: '12px' },
-  { left: '16%', top: '86%', size: 2, delay: '0.4s', dur: '3.9s', dx: '-10px' },
-  { left: '22%', top: '68%', size: 3, delay: '0.15s', dur: '3.2s', dx: '14px' },
-  { left: '28%', top: '82%', size: 2, delay: '0.7s', dur: '3.8s', dx: '-8px' },
-  { left: '34%', top: '74%', size: 2.5, delay: '0.25s', dur: '3.5s', dx: '10px' },
-  { left: '39%', top: '90%', size: 3, delay: '0.55s', dur: '3.6s', dx: '-14px' },
-  { left: '44%', top: '72%', size: 2, delay: '0.1s', dur: '3.1s', dx: '8px' },
-  { left: '50%', top: '84%', size: 2.5, delay: '0.35s', dur: '3.7s', dx: '-6px' },
-  { left: '56%', top: '70%', size: 3, delay: '0.2s', dur: '3.3s', dx: '12px' },
-  { left: '61%', top: '88%', size: 2, delay: '0.6s', dur: '4.0s', dx: '-12px' },
-  { left: '67%', top: '76%', size: 2.5, delay: '0.05s', dur: '3.4s', dx: '10px' },
-  { left: '73%', top: '82%', size: 3, delay: '0.45s', dur: '3.5s', dx: '-10px' },
-  { left: '79%', top: '71%', size: 2, delay: '0.3s', dur: '3.8s', dx: '14px' },
-  { left: '84%', top: '85%', size: 2.5, delay: '0.65s', dur: '3.3s', dx: '-8px' },
-  { left: '90%', top: '75%', size: 2, delay: '0.2s', dur: '3.9s', dx: '-12px' },
-  { left: '48%', top: '64%', size: 2, delay: '0.5s', dur: '2.9s', dx: '9px' },
-  { left: '31%', top: '62%', size: 1.8, delay: '0.8s', dur: '3.1s', dx: '-9px' },
-  { left: '69%', top: '63%', size: 2.2, delay: '0.12s', dur: '3.2s', dx: '11px' }
-];
+const BRAND_LETTERS = ['M', 'O', 'O', 'N', 'W', 'E', 'E', 'L'];
 
 export const SplashIntro: React.FC<SplashIntroProps> = ({
   ready,
@@ -40,8 +21,8 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
 }) => {
   const [minElapsed, setMinElapsed] = useState(false);
   const [exiting, setExiting] = useState(false);
-  const [progress, setProgress] = useState(14);
-  const [stageText, setStageText] = useState('Moonweel çekirdeği başlatılıyor...');
+  const [progress, setProgress] = useState(12);
+  const [stageText, setStageText] = useState('Moonweel İstemcisi başlatılıyor...');
 
   useEffect(() => {
     const prefersReduced =
@@ -49,21 +30,21 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
 
     if (prefersReduced) {
       setProgress(100);
-      const t = setTimeout(() => setMinElapsed(true), 240);
+      const t = setTimeout(() => setMinElapsed(true), 220);
       return () => clearTimeout(t);
     }
 
     const t1 = setTimeout(() => {
       setProgress(48);
-      setStageText('Profiller ve mod kütüphanesi hazırlanıyor...');
-    }, 320);
+      setStageText('Profiller ve eklenti köprüsü hazırlanıyor...');
+    }, 360);
     const t2 = setTimeout(() => {
-      setProgress(84);
-      setStageText('F9 Hızlı Panel & gökyüzü stüdyosu bağlanıyor...');
-    }, 860);
+      setProgress(86);
+      setStageText('F9 Hızlı Panel & canlı bağlantılar kuruluyor...');
+    }, 940);
     const t3 = setTimeout(() => {
       setMinElapsed(true);
-    }, 1480);
+    }, 1620);
 
     return () => {
       clearTimeout(t1);
@@ -76,13 +57,13 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
     if (!ready || !minElapsed || exiting) return;
     setProgress(100);
     setStageText(username ? `Hoş geldin, ${username}` : 'Hazır · İyi oyunlar!');
-    const hold = setTimeout(() => setExiting(true), reduced ? 60 : 280);
+    const hold = setTimeout(() => setExiting(true), reduced ? 60 : 320);
     return () => clearTimeout(hold);
   }, [ready, minElapsed, exiting, username, reduced]);
 
   useEffect(() => {
     if (!exiting) return;
-    const doneTimer = setTimeout(onDone, reduced ? 160 : 390);
+    const doneTimer = setTimeout(onDone, reduced ? 160 : 420);
     return () => clearTimeout(doneTimer);
   }, [exiting, reduced, onDone]);
 
@@ -107,160 +88,177 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
     <div
       data-testid="splash-intro"
       onClick={skip}
-      className={`mw-hero-keep-dark fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden select-none ${
+      className={`mw-hero-keep-dark fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden select-none bg-[#040812] ${
         ready ? 'cursor-pointer' : 'cursor-default'
-      } transition-[opacity,transform] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        exiting ? 'opacity-0 scale-[1.045] pointer-events-none' : 'opacity-100 scale-100'
+      } transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        exiting ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
       }`}
-      style={{
-        background:
-          'radial-gradient(ellipse 74% 60% at 50% 42%, rgb(var(--mw-accent-deep) / 0.30) 0%, #070e1f 52%, #030712 100%)'
-      }}
     >
-      {/* Drifting cosmic aurora orbs */}
+      {/* Solid studio backdrop with clean architectural spotlight (zero particles) */}
       <div
-        className="mw-orb-a pointer-events-none absolute -top-28 -left-24 w-[460px] h-[460px] rounded-full blur-[90px] opacity-55"
-        style={{ background: 'radial-gradient(circle, rgb(var(--mw-accent-deep) / 0.65), transparent 70%)' }}
-      />
-      <div
-        className="mw-orb-b pointer-events-none absolute -bottom-32 -right-20 w-[440px] h-[440px] rounded-full blur-[90px] opacity-45"
-        style={{ background: 'radial-gradient(circle, rgb(var(--mw-accent) / 0.52), transparent 70%)' }}
-      />
-
-      {/* Receding subtle perspective floor grid */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%] overflow-hidden opacity-35">
-        <div
-          className="mw-splash-grid absolute -inset-x-[35%] -top-[20%] bottom-[-60%]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, rgb(var(--mw-accent) / 0.22) 1px, transparent 1px), linear-gradient(to bottom, rgb(var(--mw-accent) / 0.22) 1px, transparent 1px)',
-            backgroundSize: '48px 48px',
-            maskImage: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, transparent 82%)',
-            WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, transparent 82%)'
-          }}
-        />
-      </div>
-
-      {/* Horizontal subtle horizon flare */}
-      <div
-        className="pointer-events-none absolute left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 w-[560px] max-w-[85vw] h-[2px] opacity-60 mw-splash-flare"
+        className="pointer-events-none absolute inset-0"
         style={{
           background:
-            'linear-gradient(90deg, transparent 0%, rgb(var(--mw-accent) / 0.65) 35%, rgba(255,255,255,0.92) 50%, rgb(var(--mw-accent) / 0.65) 65%, transparent 100%)'
+            'radial-gradient(ellipse 68% 54% at 50% 45%, rgb(var(--mw-accent-deep) / 0.34) 0%, #060d1e 52%, #03060f 100%)'
         }}
       />
 
-      {/* Pure-CSS rising starlight sparks */}
-      {!reduced && (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          {SPARKS.map((s, idx) => (
-            <span
-              key={idx}
-              className="mw-splash-spark absolute rounded-full"
-              style={
-                {
-                  left: s.left,
-                  top: s.top,
-                  width: s.size,
-                  height: s.size,
-                  backgroundColor: idx % 3 === 0 ? '#ffffff' : 'rgb(var(--mw-accent-hover))',
-                  boxShadow: '0 0 8px rgb(var(--mw-accent) / 0.85)',
-                  animationDelay: s.delay,
-                  animationDuration: s.dur,
-                  '--mw-dx': s.dx
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
+      {/* Sweeping diagonal cinema studio beam */}
+      <div className="mw-intro-beam pointer-events-none absolute -inset-y-24 w-[42%] left-1/2 -translate-x-1/2" />
 
-      {/* Center Emblem + Orbital Rings */}
+      {/* Top & bottom cinema letterbox shutters */}
+      <div
+        className={`mw-intro-shutter-top pointer-events-none absolute inset-x-0 top-0 h-[44px] bg-[#02050c] border-b border-sky-400/20 transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          exiting ? '-translate-y-full' : 'translate-y-0'
+        }`}
+      />
+      <div
+        className={`mw-intro-shutter-bot pointer-events-none absolute inset-x-0 bottom-0 h-[44px] bg-[#02050c] border-t border-sky-400/20 transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          exiting ? 'translate-y-full' : 'translate-y-0'
+        }`}
+      />
+
+      {/* Crisp horizontal anamorphic ignition streak */}
+      <div
+        className="mw-intro-slash pointer-events-none absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 w-[720px] max-w-[90vw] h-[2px]"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent 0%, rgb(var(--mw-accent) / 0.35) 22%, rgba(255,255,255,0.95) 50%, rgb(var(--mw-accent) / 0.35) 78%, transparent 100%)',
+          boxShadow: '0 0 22px rgb(var(--mw-accent) / 0.7)'
+        }}
+      />
+
+      {/* Center Emblem Stage */}
       <div className="relative z-10 flex flex-col items-center">
-        <div className="relative w-32 h-32 flex items-center justify-center">
-          {/* Radiating sonar pulse rings */}
-          <span
-            className="mw-splash-ring pointer-events-none absolute inset-2 rounded-full border"
-            style={{ borderColor: 'rgb(var(--mw-accent) / 0.48)' }}
-          />
-          <span
-            className="mw-splash-ring pointer-events-none absolute inset-2 rounded-full border"
-            style={{ borderColor: 'rgb(var(--mw-accent-hover) / 0.34)', animationDelay: '0.78s' }}
-          />
-          {/* Dual counter-rotating precision orbital halos */}
+        <div className="relative w-[176px] h-[140px] flex items-center justify-center">
+          {/* Converging geometric esports wing brackets */}
           <svg
-            viewBox="0 0 140 140"
-            className="mw-splash-orbit pointer-events-none absolute inset-0 w-full h-full"
+            viewBox="0 0 42 84"
+            className="mw-intro-wing-l pointer-events-none absolute left-0 w-[26px] h-[54px]"
             aria-hidden="true"
           >
-            <circle
-              cx="70"
-              cy="70"
-              r="64"
+            <path
+              d="M34 6 L10 42 L34 78"
               fill="none"
-              stroke="rgb(var(--mw-accent) / 0.42)"
-              strokeWidth="1.25"
-              strokeDasharray="34 18 10 18"
+              stroke="rgb(var(--mw-accent) / 0.78)"
+              strokeWidth="2.4"
               strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M24 22 L12 42 L24 62"
+              fill="none"
+              stroke="rgba(255,255,255,0.45)"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             />
           </svg>
           <svg
-            viewBox="0 0 140 140"
-            className="mw-splash-orbit-rev pointer-events-none absolute inset-2.5 w-[calc(100%-20px)] h-[calc(100%-20px)]"
+            viewBox="0 0 42 84"
+            className="mw-intro-wing-r pointer-events-none absolute right-0 w-[26px] h-[54px]"
             aria-hidden="true"
           >
-            <circle
-              cx="70"
-              cy="70"
-              r="62"
+            <path
+              d="M8 6 L32 42 L8 78"
               fill="none"
-              stroke="rgb(var(--mw-accent-hover) / 0.32)"
-              strokeWidth="1.2"
-              strokeDasharray="16 28 48 28"
+              stroke="rgb(var(--mw-accent) / 0.78)"
+              strokeWidth="2.4"
               strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M18 22 L30 42 L18 62"
+              fill="none"
+              stroke="rgba(255,255,255,0.45)"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             />
           </svg>
 
-          {/* Back glow core */}
-          <div
-            className="pointer-events-none absolute w-24 h-24 rounded-full blur-2xl opacity-70"
-            style={{ background: 'rgb(var(--mw-accent) / 0.55)' }}
+          {/* Self-drawing sapphire shield/frame stroke */}
+          <svg
+            viewBox="0 0 132 132"
+            className="pointer-events-none absolute w-[124px] h-[124px]"
+            aria-hidden="true"
+          >
+            <rect
+              x="10"
+              y="10"
+              width="112"
+              height="112"
+              rx="30"
+              fill="none"
+              stroke="rgb(var(--mw-accent) / 0.65)"
+              strokeWidth="1.8"
+              className="mw-intro-frame-draw"
+            />
+          </svg>
+
+          {/* Single clean ignition shockwave */}
+          <span
+            className="mw-intro-shockwave pointer-events-none absolute w-[96px] h-[96px] rounded-[26px] border"
+            style={{ borderColor: 'rgb(var(--mw-accent) / 0.75)' }}
           />
 
-          {/* Glass Emblem Tile */}
+          {/* Soft core backlighting */}
           <div
-            className="mw-splash-logo relative w-[86px] h-[86px] rounded-[24px] overflow-hidden border flex items-center justify-center shadow-2xl"
+            className="mw-intro-coreglow pointer-events-none absolute w-24 h-24 rounded-full blur-2xl"
+            style={{ background: 'rgb(var(--mw-accent) / 0.5)' }}
+          />
+
+          {/* Sculpted Moonweel Crest Tile */}
+          <div
+            className="mw-intro-crest relative w-[88px] h-[88px] rounded-[24px] overflow-hidden border flex items-center justify-center"
             style={{
-              borderColor: 'rgb(var(--mw-accent) / 0.62)',
-              background: 'linear-gradient(145deg, #163268 0%, #09142c 62%, #060d1e 100%)',
+              borderColor: 'rgb(var(--mw-accent) / 0.72)',
+              background: 'linear-gradient(150deg, #163774 0%, #0a1632 58%, #050c1d 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255,255,255,0.34), 0 18px 46px -8px rgb(var(--mw-accent-deep) / 0.72), 0 0 28px rgb(var(--mw-accent) / 0.32)'
+                'inset 0 1px 0 rgba(255,255,255,0.42), 0 20px 50px -8px rgb(var(--mw-accent-deep) / 0.8), 0 0 32px rgb(var(--mw-accent) / 0.36)'
             }}
           >
-            <img src="./logo.png" alt="Moonweel" className="relative z-10 w-12 h-12 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.55)]" />
+            <img
+              src="./logo.png"
+              alt="Moonweel"
+              className="relative z-10 w-[52px] h-[52px] object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.6)]"
+            />
             <span className="mw-splash-badge-glint pointer-events-none absolute inset-0" />
           </div>
         </div>
 
-        {/* Masked Wordmark Reveal */}
-        <div className="mt-5 overflow-hidden px-3">
+        {/* Staggered Letter-by-Letter Kinetic Title Card */}
+        <div className="mt-4 overflow-hidden px-4 py-1">
           <h1
-            className="mw-splash-word mw-word-shimmer font-black text-[34px] tracking-[0.22em] uppercase leading-none pl-[0.22em]"
-            style={{
-              backgroundImage:
-                'linear-gradient(105deg, #e2e8f0 0%, #ffffff 30%, rgb(var(--mw-accent-hover)) 48%, #ffffff 66%, #cbd5e1 100%)',
-              backgroundSize: '230% 100%',
-              WebkitBackgroundClip: 'text',
-              color: 'transparent'
-            }}
+            aria-label="MOONWEEL"
+            className="flex items-center justify-center font-black text-[38px] uppercase leading-none tracking-[0.2em] pl-[0.2em]"
           >
-            MOONWEEL
+            {BRAND_LETTERS.map((ch, i) => (
+              <span
+                key={i}
+                className="mw-intro-letter inline-block bg-gradient-to-b from-white via-sky-100 to-sky-300 bg-clip-text text-transparent drop-shadow-[0_6px_20px_rgba(56,189,248,0.32)]"
+                style={{ animationDelay: `${260 + i * 42}ms` }}
+              >
+                {ch}
+              </span>
+            ))}
           </h1>
         </div>
 
-        <div className="mw-splash-sub mt-2.5 flex items-center gap-2 text-[10.5px] font-bold tracking-[0.22em] uppercase text-slate-300/90">
+        {/* Expanding Precision Laser Underline */}
+        <div
+          className="mw-intro-divider mt-2.5 h-[2px] w-[220px] rounded-full"
+          style={{
+            background:
+              'linear-gradient(90deg, transparent 0%, rgb(var(--mw-accent)) 30%, #ffffff 50%, rgb(var(--mw-accent)) 70%, transparent 100%)',
+            boxShadow: '0 0 12px rgb(var(--mw-accent) / 0.7)'
+          }}
+        />
+
+        {/* Crisp Metadata Strip */}
+        <div className="mw-intro-meta mt-3 flex items-center gap-2.5 text-[10.5px] font-bold tracking-[0.22em] uppercase text-slate-300">
           <span>RESMİ İSTEMCİ</span>
-          <span className="w-1 h-1 rounded-full" style={{ backgroundColor: 'rgb(var(--mw-accent))' }} />
+          <span className="w-1 h-1 rounded-full bg-sky-400" />
           <span className="tabular-nums text-sky-200">v{appVersion}</span>
           {typeof onlinePlayers === 'number' && onlinePlayers > 0 && (
             <>
@@ -270,29 +268,27 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
           )}
         </div>
 
-        {/* Sleek Liquid-Glow Loading Bar */}
-        <div className="mw-splash-sub mt-7 w-[264px] space-y-2.5" style={{ animationDelay: '220ms' }}>
-          <div className="relative h-[4px] w-full rounded-full bg-white/10 overflow-hidden">
+        {/* Minimal Sleek Studio Progress Rail */}
+        <div className="mw-intro-meta mt-7 w-[270px] space-y-2" style={{ animationDelay: '520ms' }}>
+          <div className="relative h-[3px] w-full rounded-full bg-white/10 overflow-hidden">
             <div
-              className="mw-progress-flow relative h-full rounded-full transition-[width] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+              className="mw-progress-flow relative h-full rounded-full transition-[width] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
               style={{
                 width: `${progress}%`,
                 boxShadow: '0 0 14px rgb(var(--mw-accent) / 0.85)'
               }}
-            >
-              <span className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_10px_#ffffff]" />
-            </div>
+            />
           </div>
-          <div className="text-center text-[11px] font-medium text-slate-300/80 h-4 tracking-wide">
+          <div className="text-center text-[11px] font-medium text-slate-300/85 h-4 tracking-wide">
             {stageText}
           </div>
         </div>
       </div>
 
-      {/* Subtle Corner Skip Hint */}
+      {/* Subtle Skip Prompt inside bottom letterbox */}
       {ready && !exiting && (
-        <div className="pointer-events-none absolute bottom-5 text-[10.5px] font-medium text-slate-400/70 tracking-wide mw-fade-in">
-          Devam etmek için tıkla
+        <div className="pointer-events-none absolute bottom-3.5 z-20 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400/80 mw-fade-in">
+          Geçmek için tıkla
         </div>
       )}
     </div>

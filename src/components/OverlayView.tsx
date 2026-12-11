@@ -115,13 +115,14 @@ export const OverlayView: React.FC = () => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [hotkey, setHotkey] = useState('F9');
   const [memMb, setMemMb] = useState(4096);
-  const [appVersion, setAppVersion] = useState('2.5.13');
+  const [appVersion, setAppVersion] = useState('2.5.14');
   const [playerName, setPlayerName] = useState('Oyuncu');
   const [launcherPlayers, setLauncherPlayers] = useState(0);
   const [socialUsers, setSocialUsers] = useState<string[]>([]);
   const [socialMessages, setSocialMessages] = useState<LauncherChatMessage[]>([]);
   const [socialServer, setSocialServer] = useState('');
   const [socialTabBadge, setSocialTabBadge] = useState(true);
+  const [socialSelfNametag, setSocialSelfNametag] = useState(true);
   const [socialChatEcho, setSocialChatEcho] = useState(true);
   const [unreadChat, setUnreadChat] = useState(0);
   const [chatSending, setChatSending] = useState(false);
@@ -251,6 +252,7 @@ export const OverlayView: React.FC = () => {
       const lo = Number(cfg?.settings?.musicLyricsOffsetMs ?? 0);
       setMusicLyricsOffsetMs(Number.isFinite(lo) ? Math.max(-3000, Math.min(3000, Math.round(lo))) : 0);
       setSocialTabBadge(cfg?.settings?.socialTabBadge !== false);
+      setSocialSelfNametag(cfg?.settings?.socialSelfNametag !== false);
       setSocialChatEcho(cfg?.settings?.socialChatEcho !== false);
       if (init?.appVersion) setAppVersion(init.appVersion);
 
@@ -288,6 +290,7 @@ export const OverlayView: React.FC = () => {
         if (Array.isArray(soc.messages)) setSocialMessages(soc.messages);
         if (typeof soc.currentServer === 'string') setSocialServer(soc.currentServer);
         if (typeof soc.tabBadge === 'boolean') setSocialTabBadge(soc.tabBadge);
+        if (typeof soc.selfNametag === 'boolean') setSocialSelfNametag(soc.selfNametag);
         if (typeof soc.chatEcho === 'boolean') setSocialChatEcho(soc.chatEcho);
       }
     } catch {
@@ -535,6 +538,7 @@ export const OverlayView: React.FC = () => {
           if (Array.isArray(snap.messages)) setSocialMessages(snap.messages);
           if (typeof snap.currentServer === 'string') setSocialServer(snap.currentServer);
           if (typeof snap.tabBadge === 'boolean') setSocialTabBadge(snap.tabBadge);
+          if (typeof snap.selfNametag === 'boolean') setSocialSelfNametag(snap.selfNametag);
           if (typeof snap.chatEcho === 'boolean') setSocialChatEcho(snap.chatEcho);
           if (typeof snap.newCount === 'number' && snap.newCount > 0 && tabRef.current !== 'chat') {
             setUnreadChat((n) => Math.min(99, n + snap.newCount));
@@ -563,7 +567,13 @@ export const OverlayView: React.FC = () => {
   const handleToggleTabBadge = useCallback(async (enabled: boolean) => {
     setSocialTabBadge(enabled);
     await window.moonweel.updateSettings({ socialTabBadge: enabled });
-    flash(enabled ? 'TAB Moonweel M simgesi açıldı.' : 'TAB Moonweel M simgesi kapatıldı.');
+    flash(enabled ? 'TAB ve isim üstü Moonweel M simgesi açıldı.' : 'Moonweel M simgesi kapatıldı.');
+  }, [flash]);
+
+  const handleToggleSelfNametag = useCallback(async (enabled: boolean) => {
+    setSocialSelfNametag(enabled);
+    await window.moonweel.updateSettings({ socialSelfNametag: enabled });
+    flash(enabled ? 'F5 kamerada kendi adın & tagın gösterilecek.' : 'F5 kendi adın gizlendi.');
   }, [flash]);
 
   const handleToggleChatEcho = useCallback(async (enabled: boolean) => {
@@ -1329,11 +1339,13 @@ export const OverlayView: React.FC = () => {
             messages={socialMessages}
             currentServer={socialServer}
             tabBadge={socialTabBadge}
+            selfNametag={socialSelfNametag}
             chatEcho={socialChatEcho}
             sending={chatSending}
             error={chatError}
             onSend={handleSendChat}
             onToggleTabBadge={handleToggleTabBadge}
+            onToggleSelfNametag={handleToggleSelfNametag}
             onToggleChatEcho={handleToggleChatEcho}
           />
         )}

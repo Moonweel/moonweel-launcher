@@ -560,6 +560,7 @@ function writeSocialBridgeFiles(force = false): void {
   const dirs = Array.from(new Set(running.map((r) => getInstanceDir(r.profileId)))).sort();
   const selfName = (running[0]?.username || config?.activeUsername || '').trim();
   const showTabBadge = config?.settings?.socialTabBadge !== false;
+  const showSelfNametag = config?.settings?.socialSelfNametag !== false;
   const echoChat = config?.settings?.socialChatEcho !== false;
   const inbox = socialMessages.slice(-25).map((m) => ({
     id: m.id,
@@ -570,6 +571,7 @@ function writeSocialBridgeFiles(force = false): void {
   const payload = JSON.stringify({
     self: selfName,
     showTabBadge,
+    showSelfNametag,
     echoChat,
     users: socialOnlineUsers,
     inbox
@@ -588,6 +590,7 @@ function writeSocialBridgeFiles(force = false): void {
 
 function broadcastSocialUpdate(newCount = 0, notifyMain = false): void {
   const tabBadge = config?.settings?.socialTabBadge !== false;
+  const selfNametag = config?.settings?.socialSelfNametag !== false;
   const chatEcho = config?.settings?.socialChatEcho !== false;
   if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
     try {
@@ -597,6 +600,7 @@ function broadcastSocialUpdate(newCount = 0, notifyMain = false): void {
         messages: socialMessages,
         currentServer: socialCurrentServer,
         tabBadge,
+        selfNametag,
         chatEcho,
         newCount
       });
@@ -1561,6 +1565,10 @@ function registerIpc() {
       s.socialTabBadge = partial.socialTabBadge;
       socialChanged = true;
     }
+    if (typeof partial.socialSelfNametag === 'boolean' && s.socialSelfNametag !== partial.socialSelfNametag) {
+      s.socialSelfNametag = partial.socialSelfNametag;
+      socialChanged = true;
+    }
     if (typeof partial.socialChatEcho === 'boolean' && s.socialChatEcho !== partial.socialChatEcho) {
       s.socialChatEcho = partial.socialChatEcho;
       socialChanged = true;
@@ -2487,6 +2495,7 @@ function registerIpc() {
       messages: socialMessages,
       currentServer: socialCurrentServer,
       tabBadge: config?.settings?.socialTabBadge !== false,
+      selfNametag: config?.settings?.socialSelfNametag !== false,
       chatEcho: config?.settings?.socialChatEcho !== false
     };
   });

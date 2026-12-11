@@ -9,11 +9,13 @@ interface OverlayChatTabProps {
   messages: LauncherChatMessage[];
   currentServer: string;
   tabBadge: boolean;
+  selfNametag: boolean;
   chatEcho: boolean;
   sending: boolean;
   error: string;
   onSend: (text: string) => Promise<boolean>;
   onToggleTabBadge: (enabled: boolean) => void;
+  onToggleSelfNametag: (enabled: boolean) => void;
   onToggleChatEcho: (enabled: boolean) => void;
 }
 
@@ -48,11 +50,13 @@ export const OverlayChatTab: React.FC<OverlayChatTabProps> = ({
   messages,
   currentServer,
   tabBadge,
+  selfNametag,
   chatEcho,
   sending,
   error,
   onSend,
   onToggleTabBadge,
+  onToggleSelfNametag,
   onToggleChatEcho
 }) => {
   const [draft, setDraft] = useState('');
@@ -124,13 +128,17 @@ export const OverlayChatTab: React.FC<OverlayChatTabProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer">
-              <span>TAB M Simgesi</span>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <label className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-200 cursor-pointer" title="TAB ve oyuncu isimlerinin başında Moonweel M simgesi">
+              <span>TAB & İsim M</span>
               <CompactSwitch checked={tabBadge} onChange={onToggleTabBadge} />
             </label>
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer">
-              <span>MC Sohbete Yansıt</span>
+            <label className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-200 cursor-pointer" title="F5 üçüncü şahıs kamerada kendi adın, tagın ve alt bilgin görünsün">
+              <span>F5 Kendi Adın</span>
+              <CompactSwitch checked={selfNametag} onChange={onToggleSelfNametag} />
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-200 cursor-pointer">
+              <span>MC Sohbet</span>
               <CompactSwitch checked={chatEcho} onChange={onToggleChatEcho} />
             </label>
           </div>

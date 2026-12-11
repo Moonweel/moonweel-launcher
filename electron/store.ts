@@ -85,6 +85,7 @@ export interface LauncherSettings {
   musicLyricsPosition: 'side' | 'front' | 'sky' | 'top' | 'mid' | 'bottom';
   musicLyricsOffsetMs: number;
   socialTabBadge: boolean;
+  socialSelfNametag: boolean;
   socialChatEcho: boolean;
 }
 
@@ -212,6 +213,7 @@ function defaultConfig(): LauncherConfig {
       musicLyricsPosition: 'side',
       musicLyricsOffsetMs: 0,
       socialTabBadge: true,
+      socialSelfNametag: true,
       socialChatEcho: true
     },
     profiles: [defaultProfile()]

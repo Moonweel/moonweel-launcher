@@ -355,49 +355,156 @@ input[type='range'].mw-slider::-webkit-slider-thumb:hover {
     Minecraft is focused via html[data-game-idle='on'])
    ========================================================= */
 
-@keyframes mwSplashLogoIn {
+@keyframes mwIntroBeam {
   0% {
     opacity: 0;
-    transform: scale(0.54) translate3d(0, 22px, 0) rotate(-7deg);
+    transform: translate3d(-120%, 0, 0) skewX(-22deg);
   }
-  68% {
-    opacity: 1;
-    transform: scale(1.045) translate3d(0, -2px, 0) rotate(0.8deg);
+  28% {
+    opacity: 0.42;
   }
-  100% {
-    opacity: 1;
-    transform: scale(1) translate3d(0, 0, 0) rotate(0deg);
-  }
-}
-
-@keyframes mwSplashRingPulse {
-  0% {
-    opacity: 0.62;
-    transform: scale(0.76);
+  65% {
+    opacity: 0.16;
   }
   100% {
     opacity: 0;
-    transform: scale(1.92);
+    transform: translate3d(135%, 0, 0) skewX(-22deg);
   }
 }
 
-@keyframes mwSpinSlow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes mwSplashTextReveal {
+@keyframes mwIntroSlash {
   0% {
     opacity: 0;
-    transform: translate3d(0, 110%, 0) scale(0.96);
+    transform: translate(-50%, -50%) scaleX(0.04);
+  }
+  32% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scaleX(1.04);
   }
   100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleX(1.22);
+  }
+}
+
+@keyframes mwIntroWingL {
+  0% {
+    opacity: 0;
+    transform: translate3d(-34px, 0, 0) scale(0.86);
+  }
+  62% {
     opacity: 1;
+    transform: translate3d(4px, 0, 0) scale(1.02);
+  }
+  100% {
+    opacity: 0.9;
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-@keyframes mwSplashSubIn {
+@keyframes mwIntroWingR {
+  0% {
+    opacity: 0;
+    transform: translate3d(34px, 0, 0) scale(0.86);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(-4px, 0, 0) scale(1.02);
+  }
+  100% {
+    opacity: 0.9;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mwIntroFrameDraw {
+  0% {
+    stroke-dashoffset: 440;
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.85;
+  }
+}
+
+@keyframes mwIntroShockwave {
+  0% {
+    opacity: 0;
+    transform: scale(0.74);
+  }
+  22% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.72);
+  }
+}
+
+@keyframes mwIntroCoreGlow {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  55% {
+    opacity: 0.82;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 0.56;
+    transform: scale(1);
+  }
+}
+
+@keyframes mwIntroCrest {
+  0% {
+    opacity: 0;
+    transform: perspective(640px) rotateY(-28deg) scale(0.62) translate3d(0, 14px, 0);
+  }
+  60% {
+    opacity: 1;
+    transform: perspective(640px) rotateY(6deg) scale(1.05) translate3d(0, -2px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(640px) rotateY(0deg) scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mwIntroLetter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 120%, 0) scale(0.86);
+    filter: blur(4px);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.03);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes mwIntroDivider {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes mwIntroMeta {
   0% {
     opacity: 0;
     transform: translate3d(0, 10px, 0);
@@ -408,52 +515,10 @@ input[type='range'].mw-slider::-webkit-slider-thumb:hover {
   }
 }
 
-@keyframes mwSplashFlare {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scaleX(0.18);
-  }
-  45% {
-    opacity: 0.72;
-    transform: translate(-50%, -50%) scaleX(1.06);
-  }
-  100% {
-    opacity: 0.36;
-    transform: translate(-50%, -50%) scaleX(1);
-  }
-}
-
 @keyframes mwBadgeGlint {
   0% { transform: translate3d(-150%, 0, 0) skewX(-24deg); opacity: 0; }
   18% { opacity: 0.9; }
   45%, 100% { transform: translate3d(210%, 0, 0) skewX(-24deg); opacity: 0; }
-}
-
-@keyframes mwWordShimmer {
-  0% { background-position: 120% 50%; }
-  100% { background-position: -110% 50%; }
-}
-
-@keyframes mwSplashGridDrift {
-  0% { transform: perspective(460px) rotateX(68deg) translate3d(0, 0, 0); }
-  100% { transform: perspective(460px) rotateX(68deg) translate3d(0, 48px, 0); }
-}
-
-@keyframes mwSplashSpark {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 16px, 0) scale(0.5);
-  }
-  20% {
-    opacity: 0.9;
-  }
-  80% {
-    opacity: 0.55;
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--mw-dx, 8px), -190px, 0) scale(1.1);
-  }
 }
 
 @keyframes mwOrbFloatA {
@@ -667,46 +732,55 @@ input[type='range'].mw-slider::-webkit-slider-thumb:hover {
   100% { background-position: 200% 50%; }
 }
 
-.mw-splash-logo {
-  animation: mwSplashLogoIn 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+.mw-intro-beam {
+  background: linear-gradient(90deg, transparent 0%, rgb(var(--mw-accent) / 0.22) 50%, transparent 100%);
+  animation: mwIntroBeam 1.55s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
   will-change: transform, opacity;
 }
-.mw-splash-ring {
-  animation: mwSplashRingPulse 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+.mw-intro-slash {
+  animation: mwIntroSlash 0.92s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
   will-change: transform, opacity;
 }
-.mw-splash-orbit {
-  animation: mwSpinSlow 11s linear infinite;
-  will-change: transform;
-}
-.mw-splash-orbit-rev {
-  animation: mwSpinSlow 7.6s linear infinite reverse;
-  will-change: transform;
-}
-.mw-splash-word {
-  animation:
-    mwSplashTextReveal 0.64s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both,
-    mwWordShimmer 2.4s ease-in-out 0.25s infinite;
+.mw-intro-wing-l {
+  animation: mwIntroWingL 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
   will-change: transform, opacity;
 }
-.mw-splash-sub {
-  animation: mwSplashSubIn 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+.mw-intro-wing-r {
+  animation: mwIntroWingR 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+  will-change: transform, opacity;
 }
-.mw-splash-flare {
-  animation: mwSplashFlare 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+.mw-intro-frame-draw {
+  stroke-dasharray: 440;
+  stroke-dashoffset: 440;
+  animation: mwIntroFrameDraw 0.92s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+.mw-intro-shockwave {
+  animation: mwIntroShockwave 0.98s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both;
+  will-change: transform, opacity;
+}
+.mw-intro-coreglow {
+  animation: mwIntroCoreGlow 0.9s ease-out 0.14s both;
+  will-change: transform, opacity;
+}
+.mw-intro-crest {
+  animation: mwIntroCrest 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+  will-change: transform, opacity;
+}
+.mw-intro-letter {
+  animation: mwIntroLetter 0.54s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+.mw-intro-divider {
+  animation: mwIntroDivider 0.62s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both;
+  will-change: transform, opacity;
+}
+.mw-intro-meta {
+  animation: mwIntroMeta 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.46s both;
 }
 .mw-splash-badge-glint {
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.48), transparent);
   width: 58%;
-  animation: mwBadgeGlint 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.28s infinite;
-}
-.mw-splash-grid {
-  animation: mwSplashGridDrift 2.6s linear infinite;
-  will-change: transform;
-}
-.mw-splash-spark {
-  animation: mwSplashSpark 3.4s ease-out infinite both;
-  will-change: transform, opacity;
+  animation: mwBadgeGlint 1.95s cubic-bezier(0.22, 1, 0.36, 1) 0.32s infinite;
 }
 .mw-orb-a {
   animation: mwOrbFloatA 11s ease-in-out infinite;
