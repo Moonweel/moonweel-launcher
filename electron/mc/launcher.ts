@@ -32,7 +32,7 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-1.0.4.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-1.0.5.jar';
 
 function supportsLiveBridge(mcVersion: string): boolean {
   const parts = mcVersion.split('.').map((x) => parseInt(x, 10) || 0);

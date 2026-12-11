@@ -251,6 +251,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {players} / {maxPlayers} Çevrimiçi
                 {smpPlayers > 0 ? ` · SMP ${smpPlayers}` : ''}
               </span>
+              <span
+                data-testid="home-active-launchers-pill"
+                title="Şu an Moonweel Launcher ile oynayan aktif oyuncu sayısı"
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-100 mw-keep-white tabular-nums"
+              >
+                <span className="w-4 h-4 rounded-[4px] bg-gradient-to-br from-sky-400 to-blue-600 text-[9px] font-black text-white inline-flex items-center justify-center shadow-[0_0_8px_rgba(56,189,248,0.55)]">
+                  M
+                </span>
+                {serverStatus?.activeLaunchers ?? 0} Launcher Aktif
+              </span>
               {activeProfile.isOfficial && (
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-200 mw-keep-white">
                   <Crown className="w-3 h-3 text-amber-300" />

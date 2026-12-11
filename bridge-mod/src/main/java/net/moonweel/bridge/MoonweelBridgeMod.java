@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Time & Weather Changer / Cubes Without Borders tweaks directly on Minecraft's render thread (~200 ms).
  */
 public final class MoonweelBridgeMod implements ClientModInitializer {
-    public static final String VERSION = "1.0.4";
+    public static final String VERSION = "1.0.5";
 
     private Path configDir;
     private Path cmdFile;
@@ -65,6 +65,10 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
         } catch (Throwable ignored) {}
 
         try {
+            MoonweelSocialBridge.init(configDir);
+        } catch (Throwable ignored) {}
+
+        try {
             nativeOverlayActive = MoonweelNativeOverlay.register(configDir);
         } catch (Throwable t) {
             System.err.println("[MoonweelBridge] Native 3D lyrics / HUD hooks unavailable on this MC version: " + t.getMessage());
@@ -91,6 +95,7 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
             if (nativeOverlayActive) {
                 try { MoonweelNativeOverlay.pollMediaFile(); } catch (Throwable ignored) {}
             }
+            try { MoonweelSocialBridge.pollOnce(); } catch (Throwable ignored) {}
 
             // One-time startup deduplication: never let both Sodium Extra AND FPS Display stack in the corner
             if (!dedupDone.get() && now - startedAtMs >= 3000L) {

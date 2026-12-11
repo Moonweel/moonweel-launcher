@@ -1,20 +1,22 @@
 {
   "schemaVersion": 1,
   "id": "moonweel-bridge",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "name": "Moonweel Live Bridge",
-  "description": "Applies Moonweel Launcher F8 Quick Panel visual, FPS, skybox, and time settings live, plus native F11-safe corner Music HUD and word-by-word 3D floating lyrics.",
+  "description": "Lightweight live settings, native music HUD, 3D synced lyrics, TAB Moonweel badge, and client-side launcher chat bridge for Moonweel Launcher.",
   "authors": ["Moonweel Network"],
-  "contact": { "homepage": "https://moonweel.net/launcher/" },
-  "license": "MIT",
-  "environment": "client",
+  "license": "GPL-3.0-or-later",
   "icon": "assets/moonweel-bridge/icon.png",
+  "environment": "client",
   "entrypoints": {
-    "client": ["net.moonweel.bridge.MoonweelBridgeMod"]
+    "client": [
+      "net.moonweel.bridge.MoonweelBridgeMod"
+    ]
   },
+  "mixins": [
+    "moonweel-bridge.mixins.json"
+  ],
   "depends": {
-    "fabricloader": ">=0.15.0",
-    "java": ">=21",
-    "minecraft": ">=1.20.4"
+    "fabricloader": ">=0.15.0"
   }
 }

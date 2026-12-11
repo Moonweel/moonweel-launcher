@@ -49,7 +49,7 @@ const DEMO_PREVIEW_ITEMS: ContentItem[] = [
 
 export default function App() {
   const [config, setConfig] = useState<LauncherConfig | null>(null);
-  const [appVersion, setAppVersion] = useState('2.5.12');
+  const [appVersion, setAppVersion] = useState('2.5.13');
   const [showSplash, setShowSplash] = useState(true);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const lastLaunchConnectRef = useRef(false);
@@ -167,7 +167,7 @@ export default function App() {
       }
       setDemoMode(isDemo);
       setConfig(cfg);
-      setAppVersion(data.appVersion || '2.5.12');
+      setAppVersion(data.appVersion || '2.5.13');
       if (data.justUpdated?.to) {
         const fromTxt = data.justUpdated.from ? `v${data.justUpdated.from} → ` : '';
         notify('success', `Moonweel Launcher güncellendi! (${fromTxt}v${data.justUpdated.to})`);
@@ -262,6 +262,17 @@ export default function App() {
           if (t?.text) notify(t.kind || 'info', t.text);
         })
       : () => {};
+    const unsubSocial = window.moonweel.onSocialUpdate
+      ? window.moonweel.onSocialUpdate((s: { activeLaunchers?: number }) => {
+          if (typeof s?.activeLaunchers === 'number') {
+            setServerStatus((prev) =>
+              prev && prev.activeLaunchers !== s.activeLaunchers
+                ? { ...prev, activeLaunchers: s.activeLaunchers! }
+                : prev
+            );
+          }
+        })
+      : () => {};
 
     return () => {
       clearInterval(interval);
@@ -275,6 +286,7 @@ export default function App() {
       unsubUpd();
       unsubNav();
       unsubToast();
+      unsubSocial();
     };
   }, []);
 

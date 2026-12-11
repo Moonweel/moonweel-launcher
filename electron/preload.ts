@@ -130,6 +130,8 @@ const api = {
   openSpotify: (webFallback = false) => ipcRenderer.invoke('media:openSpotify', Boolean(webFallback)),
   getLyrics: (params: { title: string; artist?: string; album?: string; durationSec?: number }) =>
     ipcRenderer.invoke('lyrics:get', params),
+  getSocialState: () => ipcRenderer.invoke('social:get'),
+  sendSocialChat: (text: string) => ipcRenderer.invoke('social:send', text),
 
   // Events
   onNavigate: (cb: (data: { page?: string; discoverType?: string }) => void) => {
@@ -166,6 +168,11 @@ const api = {
     const handler = (_ev: unknown, data: any) => cb(data);
     ipcRenderer.on('media:update', handler);
     return () => ipcRenderer.removeListener('media:update', handler);
+  },
+  onSocialUpdate: (cb: (data: any) => void) => {
+    const handler = (_ev: unknown, data: any) => cb(data);
+    ipcRenderer.on('social:update', handler);
+    return () => ipcRenderer.removeListener('social:update', handler);
   },
   onToast: (cb: (data: { kind: 'success' | 'error' | 'info'; text: string }) => void) => {
     const handler = (_ev: unknown, data: any) => cb(data);

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { getSigningKey } from './signingKey';
 
 export const API_BASE = 'https://moonweel.net/api/launcher';
-export const APP_VERSION = '2.5.12';
+export const APP_VERSION = '2.5.13';
 
 function canonicalJson(obj: Record<string, unknown>): string {
   const sorted: Record<string, unknown> = {};
@@ -209,4 +209,49 @@ export async function applyLauncherSkin(
     pngSha256,
     pngBase64
   });
+}
+
+export interface LauncherChatMessage {
+  id: number;
+  username: string;
+  server: string;
+  text: string;
+  ts: number;
+}
+
+export async function pollLauncherChat(afterId = 0, limit = 40): Promise<{
+  ok: boolean;
+  activeLaunchers?: number;
+  users?: string[];
+  serverTs?: number;
+  messages?: LauncherChatMessage[];
+  error?: string;
+}> {
+  return await postSigned('/chat/poll', {
+    afterId: Math.max(0, Math.floor(afterId || 0)),
+    limit: Math.max(1, Math.min(80, Math.floor(limit || 40)))
+  });
+}
+
+export async function sendLauncherChat(params: {
+  username: string;
+  hwid: string;
+  sessionId?: string | null;
+  server?: string;
+  text: string;
+}): Promise<{
+  ok: boolean;
+  activeLaunchers?: number;
+  message?: LauncherChatMessage;
+  error?: string;
+  code?: string;
+}> {
+  const payload: Record<string, unknown> = {
+    username: params.username,
+    hwid: params.hwid,
+    server: params.server || '',
+    text: params.text
+  };
+  if (params.sessionId) payload.sessionId = params.sessionId;
+  return await postSigned('/chat/send', payload);
 }

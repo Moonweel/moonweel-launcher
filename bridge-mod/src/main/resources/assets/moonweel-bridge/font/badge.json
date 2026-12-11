@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "moonweel-bridge:font/badge_m.png",
+      "ascent": 7,
+      "height": 9,
+      "chars": ["\uE701"]
+    }
+  ]
+}

@@ -1,0 +1,243 @@
+package net.moonweel.bridge;
+
+import com.mojang.authlib.GameProfile;
+import net.minecraft.class_11719; // StyleSpriteSource
+import net.minecraft.class_2561;  // Text
+import net.minecraft.class_2583;  // Style
+import net.minecraft.class_2960;  // Identifier
+import net.minecraft.class_310;   // MinecraftClient
+import net.minecraft.class_329;   // InGameHud
+import net.minecraft.class_338;   // ChatHud
+import net.minecraft.class_5250;  // MutableText
+import net.minecraft.class_640;   // PlayerListEntry
+import net.minecraft.class_642;   // ServerInfo
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Client-side social companion bridge for Moonweel Launcher (v1.0.5):
+ *  - Prepends the crisp rounded sapphire Moonweel "M" bitmap icon in TAB (on any server)
+ *    for verified players currently running Moonweel Launcher.
+ *  - Mirrors new Moonweel Launcher-only chat messages locally into Minecraft's chat HUD
+ *    (purely client-side addMessage — zero packets sent to any Minecraft server).
+ *  - Reports the currently connected server hostname back to config/moonweel-server-now.txt.
+ */
+public final class MoonweelSocialBridge {
+    private static final String BADGE_GLYPH = "\uE701";
+    private static final class_2583 BADGE_STYLE = buildBadgeStyle();
+    private static final class_2583 SPACE_STYLE = class_2583.field_24360.method_10982(Boolean.FALSE);
+    private static final class_2583 USER_STYLE = class_2583.field_24360.method_36139(0x38BDF8).method_10982(Boolean.TRUE);
+    private static final class_2583 SRV_STYLE = class_2583.field_24360.method_36139(0x64748B).method_10982(Boolean.FALSE);
+    private static final class_2583 SEP_STYLE = class_2583.field_24360.method_36139(0x475569).method_10982(Boolean.FALSE);
+    private static final class_2583 BODY_STYLE = class_2583.field_24360.method_36139(0xF1F5F9).method_10982(Boolean.FALSE);
+    private static final boolean USING_BITMAP_FONT = BADGE_STYLE != null;
+    private static final class_2583 FALLBACK_M_STYLE = class_2583.field_24360.method_36139(0x38BDF8).method_10982(Boolean.TRUE);
+
+    private static volatile Path socialFile;
+    private static volatile Path serverOutFile;
+    private static long lastSocialMtime = -1L;
+    private static long lastServerCheckMs = 0L;
+    private static String lastWrittenServer = null;
+
+    private static volatile Set<String> activeUsersLower = Collections.emptySet();
+    private static volatile String selfLower = "";
+    private static volatile boolean showTabBadge = true;
+    private static volatile boolean echoChat = true;
+    private static volatile String currentServerLabel = "";
+
+    private static boolean inboxSeeded = false;
+    private static long lastShownChatId = 0L;
+
+    private static class_2583 buildBadgeStyle() {
+        try {
+            class_2960 fontId = class_2960.method_60655("moonweel-bridge", "badge");
+            class_11719 source = new class_11719.class_11721(fontId);
+            return class_2583.field_24360
+                    .method_36139(0xFFFFFF)
+                    .method_10982(Boolean.FALSE)
+                    .method_27704(source);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static void init(Path configDir) {
+        socialFile = configDir.resolve("moonweel-social.json");
+        serverOutFile = configDir.resolve("moonweel-server-now.txt");
+        pollOnce();
+    }
+
+    static void pollOnce() {
+        long now = System.currentTimeMillis();
+        if (now - lastServerCheckMs >= 1800L) {
+            lastServerCheckMs = now;
+            updateCurrentServerFile();
+        }
+
+        Path sf = socialFile;
+        if (sf == null) return;
+        try {
+            if (!Files.isRegularFile(sf)) return;
+            long mtime = Files.getLastModifiedTime(sf).toMillis();
+            if (mtime == lastSocialMtime) return;
+            String raw = Files.readString(sf, StandardCharsets.UTF_8);
+            if (raw == null || raw.isBlank()) return;
+            Map<String, Object> root = MoonweelBridgeMod.parseFlatOrNestedJson(raw);
+            if (root.isEmpty()) return;
+            lastSocialMtime = mtime;
+
+            Object selfObj = root.get("self");
+            if (selfObj instanceof String s) {
+                selfLower = s.trim().toLowerCase(Locale.ROOT);
+            }
+            Object badgeObj = root.get("showTabBadge");
+            if (badgeObj instanceof Boolean b) {
+                showTabBadge = b;
+            }
+            Object echoObj = root.get("echoChat");
+            if (echoObj instanceof Boolean b) {
+                echoChat = b;
+            }
+
+            Object rawUsers = root.get("users");
+            if (rawUsers instanceof List<?> list) {
+                Set<String> next = new HashSet<>(Math.max(8, list.size() * 2));
+                for (Object item : list) {
+                    if (item instanceof String u) {
+                        String low = u.trim().toLowerCase(Locale.ROOT);
+                        if (!low.isEmpty()) next.add(low);
+                    }
+                }
+                activeUsersLower = next;
+            }
+
+            Object rawInbox = root.get("inbox");
+            if (rawInbox instanceof List<?> inbox) {
+                long maxId = lastShownChatId;
+                if (!inboxSeeded) {
+                    for (Object item : inbox) {
+                        if (item instanceof Map<?, ?> m) {
+                            long id = asLong(m.get("id"));
+                            if (id > maxId) maxId = id;
+                        }
+                    }
+                    lastShownChatId = maxId;
+                    inboxSeeded = true;
+                    return;
+                }
+                for (Object item : inbox) {
+                    if (!(item instanceof Map<?, ?> m)) continue;
+                    long id = asLong(m.get("id"));
+                    if (id <= lastShownChatId) continue;
+                    lastShownChatId = id;
+                    if (!echoChat) continue;
+                    String user = cleanPlain(m.get("u"), 20);
+                    String srv = cleanPlain(m.get("s"), 36);
+                    String text = cleanPlain(m.get("t"), 200);
+                    if (!user.isEmpty() && !text.isEmpty()) {
+                        pushLocalChatMessage(user, srv, text);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void updateCurrentServerFile() {
+        try {
+            class_310 mc = class_310.method_1551();
+            if (mc == null) return;
+            String label = "";
+            class_642 info = mc.method_1558();
+            if (info != null && info.field_3761 != null && !info.field_3761.isBlank()) {
+                label = info.field_3761.trim();
+                int colon = label.lastIndexOf(':');
+                if (colon > 0 && ":25565".equals(label.substring(colon))) {
+                    label = label.substring(0, colon);
+                }
+            } else if (mc.field_1687 != null) {
+                label = "Tek Oyunculu";
+            }
+            if (label.length() > 36) label = label.substring(0, 36);
+            currentServerLabel = label;
+            if (!label.equals(lastWrittenServer) && serverOutFile != null) {
+                lastWrittenServer = label;
+                Files.writeString(
+                        serverOutFile,
+                        label,
+                        StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.TRUNCATE_EXISTING,
+                        StandardOpenOption.WRITE
+                );
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static class_5250 createBadgePrefix() {
+        class_5250 root = class_2561.method_43470("");
+        if (USING_BITMAP_FONT) {
+            root.method_10852(class_2561.method_43470(BADGE_GLYPH).method_10862(BADGE_STYLE));
+        } else {
+            root.method_10852(class_2561.method_43470("M").method_10862(FALLBACK_M_STYLE));
+        }
+        root.method_10852(class_2561.method_43470(" ").method_10862(SPACE_STYLE));
+        return root;
+    }
+
+    /** Called by PlayerListHudMixin on every TAB row render — O(1) lock-free lookup. */
+    public static class_2561 decorateTabName(class_640 entry, class_2561 original) {
+        if (!showTabBadge || entry == null || original == null) return original;
+        GameProfile profile = entry.method_2966();
+        if (profile == null) return original;
+        String name = profile.name();
+        if (name == null || name.isEmpty()) return original;
+        String low = name.toLowerCase(Locale.ROOT);
+        if (!low.equals(selfLower) && !activeUsersLower.contains(low)) {
+            return original;
+        }
+        return createBadgePrefix().method_10852(original);
+    }
+
+    private static void pushLocalChatMessage(String user, String server, String text) {
+        class_310 mc = class_310.method_1551();
+        if (mc == null) return;
+        class_5250 line = createBadgePrefix();
+        line.method_10852(class_2561.method_43470(user).method_10862(USER_STYLE));
+        if (!server.isEmpty() && !server.equalsIgnoreCase(currentServerLabel)) {
+            line.method_10852(class_2561.method_43470(" (" + server + ")").method_10862(SRV_STYLE));
+        }
+        line.method_10852(class_2561.method_43470(" \u203A ").method_10862(SEP_STYLE));
+        line.method_10852(class_2561.method_43470(text).method_10862(BODY_STYLE));
+        mc.execute(() -> {
+            try {
+                if (mc.field_1687 == null) return;
+                class_329 hud = mc.field_1705;
+                if (hud == null) return;
+                class_338 chat = hud.method_1743();
+                if (chat != null) {
+                    chat.method_1812(line);
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private static String cleanPlain(Object o, int maxLen) {
+        if (!(o instanceof String s)) return "";
+        String stripped = s.replaceAll("\u00a7.", "").replaceAll("[\\x00-\\x1f\\x7f]", " ").trim();
+        return stripped.length() > maxLen ? stripped.substring(0, maxLen) : stripped;
+    }
+
+    private static long asLong(Object o) {
+        if (o instanceof Number n) return n.longValue();
+        try { return o != null ? Long.parseLong(String.valueOf(o)) : 0L; } catch (Throwable t) { return 0L; }
+    }
+}

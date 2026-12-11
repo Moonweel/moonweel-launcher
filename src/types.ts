@@ -98,6 +98,26 @@ export interface LauncherSettings {
   musicLyricsMode?: '3d' | '2d';
   musicLyricsPosition?: 'side' | 'front' | 'sky' | 'top' | 'mid' | 'bottom';
   musicLyricsOffsetMs?: number;
+  socialTabBadge?: boolean;
+  socialChatEcho?: boolean;
+}
+
+export interface LauncherChatMessage {
+  id: number;
+  username: string;
+  server: string;
+  text: string;
+  ts: number;
+}
+
+export interface SocialStateSnapshot {
+  activeLaunchers: number;
+  users: string[];
+  messages?: LauncherChatMessage[];
+  currentServer?: string;
+  tabBadge?: boolean;
+  chatEcho?: boolean;
+  newCount?: number;
 }
 
 export interface LauncherConfig {

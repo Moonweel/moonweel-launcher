@@ -84,6 +84,8 @@ export interface LauncherSettings {
   musicLyricsMode: '3d' | '2d';
   musicLyricsPosition: 'side' | 'front' | 'sky' | 'top' | 'mid' | 'bottom';
   musicLyricsOffsetMs: number;
+  socialTabBadge: boolean;
+  socialChatEcho: boolean;
 }
 
 export interface LauncherConfig {
@@ -208,7 +210,9 @@ function defaultConfig(): LauncherConfig {
       musicLyricsEnabled: true,
       musicLyricsMode: '3d',
       musicLyricsPosition: 'side',
-      musicLyricsOffsetMs: 0
+      musicLyricsOffsetMs: 0,
+      socialTabBadge: true,
+      socialChatEcho: true
     },
     profiles: [defaultProfile()]
   };

@@ -28,12 +28,14 @@ import {
   SkipBack,
   SkipForward,
   Play,
-  Pause
+  Pause,
+  MessageCircle
 } from 'lucide-react';
-import { ContentItem, Profile, loaderLabel, modBadgeGradient } from '../types';
+import { ContentItem, LauncherChatMessage, Profile, loaderLabel, modBadgeGradient } from '../types';
 import { MusicHudCorner, MusicLyricsMode, MusicLyricsPosition, OverlayMediaState, OverlayMusicTab, SpotifyGlyph } from './OverlayMusicTab';
+import { OverlayChatTab } from './OverlayChatTab';
 
-type OverlayTab = 'sky' | 'fps' | 'music' | 'addons' | 'mods' | 'quick';
+type OverlayTab = 'sky' | 'fps' | 'music' | 'chat' | 'addons' | 'mods' | 'quick';
 type ModFilter = 'all' | 'mod' | 'resourcepack' | 'shader';
 type ClientWeather = 'CLEAR' | 'RAIN' | 'THUNDER';
 
@@ -113,8 +115,25 @@ export const OverlayView: React.FC = () => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [hotkey, setHotkey] = useState('F9');
   const [memMb, setMemMb] = useState(4096);
-  const [appVersion, setAppVersion] = useState('2.5.12');
+  const [appVersion, setAppVersion] = useState('2.5.13');
   const [playerName, setPlayerName] = useState('Oyuncu');
+  const [launcherPlayers, setLauncherPlayers] = useState(0);
+  const [socialUsers, setSocialUsers] = useState<string[]>([]);
+  const [socialMessages, setSocialMessages] = useState<LauncherChatMessage[]>([]);
+  const [socialServer, setSocialServer] = useState('');
+  const [socialTabBadge, setSocialTabBadge] = useState(true);
+  const [socialChatEcho, setSocialChatEcho] = useState(true);
+  const [unreadChat, setUnreadChat] = useState(0);
+  const [chatSending, setChatSending] = useState(false);
+  const [chatError, setChatError] = useState('');
+  const tabRef = useRef<OverlayTab>('sky');
+  useEffect(() => {
+    tabRef.current = tab;
+    if (tab === 'chat') {
+      setUnreadChat(0);
+      setChatError('');
+    }
+  }, [tab]);
   const [welcomeSeq, setWelcomeSeq] = useState(1);
   const [showWelcome, setShowWelcome] = useState(true);
   const welcomeTimerRef = useRef<number | null>(null);
@@ -231,6 +250,8 @@ export const OverlayView: React.FC = () => {
       );
       const lo = Number(cfg?.settings?.musicLyricsOffsetMs ?? 0);
       setMusicLyricsOffsetMs(Number.isFinite(lo) ? Math.max(-3000, Math.min(3000, Math.round(lo))) : 0);
+      setSocialTabBadge(cfg?.settings?.socialTabBadge !== false);
+      setSocialChatEcho(cfg?.settings?.socialChatEcho !== false);
       if (init?.appVersion) setAppVersion(init.appVersion);
 
       const activeId = init?.running?.[0]?.profileId || cfg?.activeProfileId;
@@ -253,12 +274,22 @@ export const OverlayView: React.FC = () => {
         }
         setLoadingSkies(false);
       }
-      const [st, rpc] = await Promise.all([
+      const [st, rpc, soc] = await Promise.all([
         window.moonweel.getServerStatus().catch(() => null),
-        window.moonweel.getDiscordStatus().catch(() => null)
+        window.moonweel.getDiscordStatus().catch(() => null),
+        window.moonweel.getSocialState?.().catch(() => null)
       ]);
       if (st?.server?.players !== undefined) setPlayers(st.server.players);
+      if (typeof st?.activeLaunchers === 'number') setLauncherPlayers(st.activeLaunchers);
       if (rpc) setDiscordStatus(rpc);
+      if (soc?.ok) {
+        if (typeof soc.activeLaunchers === 'number') setLauncherPlayers(soc.activeLaunchers);
+        if (Array.isArray(soc.users)) setSocialUsers(soc.users);
+        if (Array.isArray(soc.messages)) setSocialMessages(soc.messages);
+        if (typeof soc.currentServer === 'string') setSocialServer(soc.currentServer);
+        if (typeof soc.tabBadge === 'boolean') setSocialTabBadge(soc.tabBadge);
+        if (typeof soc.chatEcho === 'boolean') setSocialChatEcho(soc.chatEcho);
+      }
     } catch {
       setLoadingSkies(false);
     }
@@ -495,6 +526,52 @@ export const OverlayView: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const unsubSocial = window.moonweel.onSocialUpdate
+      ? window.moonweel.onSocialUpdate((snap: any) => {
+          if (!snap) return;
+          if (typeof snap.activeLaunchers === 'number') setLauncherPlayers(snap.activeLaunchers);
+          if (Array.isArray(snap.users)) setSocialUsers(snap.users);
+          if (Array.isArray(snap.messages)) setSocialMessages(snap.messages);
+          if (typeof snap.currentServer === 'string') setSocialServer(snap.currentServer);
+          if (typeof snap.tabBadge === 'boolean') setSocialTabBadge(snap.tabBadge);
+          if (typeof snap.chatEcho === 'boolean') setSocialChatEcho(snap.chatEcho);
+          if (typeof snap.newCount === 'number' && snap.newCount > 0 && tabRef.current !== 'chat') {
+            setUnreadChat((n) => Math.min(99, n + snap.newCount));
+          }
+        })
+      : () => {};
+    return () => unsubSocial();
+  }, []);
+
+  const handleSendChat = useCallback(async (text: string): Promise<boolean> => {
+    setChatSending(true);
+    setChatError('');
+    try {
+      const r = await window.moonweel.sendSocialChat?.(text);
+      if (r?.ok) return true;
+      setChatError(r?.error || 'Mesaj gönderilemedi.');
+      return false;
+    } catch {
+      setChatError('Sohbet sunucusuna bağlanılamadı.');
+      return false;
+    } finally {
+      setChatSending(false);
+    }
+  }, []);
+
+  const handleToggleTabBadge = useCallback(async (enabled: boolean) => {
+    setSocialTabBadge(enabled);
+    await window.moonweel.updateSettings({ socialTabBadge: enabled });
+    flash(enabled ? 'TAB Moonweel M simgesi açıldı.' : 'TAB Moonweel M simgesi kapatıldı.');
+  }, [flash]);
+
+  const handleToggleChatEcho = useCallback(async (enabled: boolean) => {
+    setSocialChatEcho(enabled);
+    await window.moonweel.updateSettings({ socialChatEcho: enabled });
+    flash(enabled ? 'Launcher sohbeti Minecraft sohbetine yansıtılıyor.' : 'Launcher sohbeti yalnızca F9 panelinde gösterilecek.');
+  }, [flash]);
+
   const handleToggleDiscord = async (next: boolean) => {
     await window.moonweel.updateSettings({ discordRpc: next });
     const rpc = await window.moonweel.getDiscordStatus().catch(() => null);
@@ -543,12 +620,13 @@ export const OverlayView: React.FC = () => {
     sky: { title: 'Gökyüzü Stüdyosu', subtitle: 'Özel animasyonlu gökyüzleri ve yalnızca sende görünen saat / hava' },
     fps: { title: 'FPS & Grafik', subtitle: 'Anlık performans profilleri ve akıcı görüntü ayarları' },
     music: { title: 'Müzik & 3D Sözler', subtitle: 'Spotify / tarayıcı kontrolü, köşe kartı ve canlı ritim senkronu' },
+    chat: { title: 'Moonweel Sohbet', subtitle: 'Tüm sunuculardan yalnızca Moonweel Launcher oyuncularına özel canlı sohbet' },
     addons: { title: 'Tek Tıkla Eklentiler', subtitle: 'Önerilen gökyüzü, shader ve PvP FPS modları' },
     mods: { title: `Modlarım (${items.length})`, subtitle: 'Aktif profildeki modlar, kaynak paketleri ve shader’lar' },
     quick: { title: 'Kısayollar', subtitle: 'Klasörler, hesap araçları ve Discord durumu' }
   };
 
-  const navItems: { id: OverlayTab; label: string; icon: React.ReactNode; badge?: string; liveDot?: boolean }[] = [
+  const navItems: { id: OverlayTab; label: string; icon: React.ReactNode; badge?: string; badgeAlert?: boolean; liveDot?: boolean }[] = [
     { id: 'sky', label: 'Gökyüzü', icon: <CloudSun className="w-4 h-4 shrink-0" />, badge: String(skies.length || 6) },
     { id: 'fps', label: 'FPS & Grafik', icon: <Zap className="w-4 h-4 shrink-0" /> },
     {
@@ -556,6 +634,13 @@ export const OverlayView: React.FC = () => {
       label: 'Müzik',
       icon: <SpotifyGlyph className={`w-4 h-4 shrink-0 ${media?.hasSession && media?.status === 'playing' ? 'text-[#1db954]' : ''}`} />,
       liveDot: Boolean(media?.hasSession && media?.status === 'playing')
+    },
+    {
+      id: 'chat',
+      label: 'Sohbet',
+      icon: <MessageCircle className="w-4 h-4 shrink-0" />,
+      badge: unreadChat > 0 && tab !== 'chat' ? String(unreadChat) : launcherPlayers > 0 ? String(launcherPlayers) : undefined,
+      badgeAlert: unreadChat > 0 && tab !== 'chat'
     },
     { id: 'addons', label: 'Eklentiler', icon: <Puzzle className="w-4 h-4 shrink-0" /> },
     { id: 'mods', label: 'Modlarım', icon: <Box className="w-4 h-4 shrink-0" />, badge: items.length > 0 ? String(items.length) : undefined },
@@ -669,7 +754,11 @@ export const OverlayView: React.FC = () => {
                   ) : t.badge ? (
                     <span
                       className={`text-[9.5px] font-bold px-1.5 py-px rounded-md tabular-nums shrink-0 ${
-                        active ? 'bg-accent/25 text-accent' : 'bg-surface text-slate-400'
+                        t.badgeAlert
+                          ? 'bg-sky-500 text-white shadow-[0_0_8px_rgba(56,189,248,0.65)]'
+                          : active
+                          ? 'bg-accent/25 text-accent'
+                          : 'bg-surface text-slate-400'
                       }`}
                     >
                       {t.badge}
@@ -683,14 +772,30 @@ export const OverlayView: React.FC = () => {
 
         {/* Bottom Actions */}
         <div className="space-y-2 pt-2 border-t border-borderSubtle/70">
-          <div className="flex items-center justify-between px-1 text-[10.5px] text-slate-400">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200 tabular-nums">
-              <Radio className="w-3 h-3 text-emerald-400" />
-              {players} aktif
-            </span>
-            <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-surface border border-borderSubtle text-slate-300">
-              {hotkeyLabel !== 'off' ? hotkeyLabel : 'ESC'}
-            </span>
+          <div className="space-y-1 px-1 text-[10.5px] text-slate-400">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200 tabular-nums" title="moonweel.net çevrimiçi oyuncu sayısı">
+                <Radio className="w-3 h-3 text-emerald-400" />
+                {players} sunucu
+              </span>
+              <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-surface border border-borderSubtle text-slate-300">
+                {hotkeyLabel !== 'off' ? hotkeyLabel : 'ESC'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab('chat')}
+              title="Aktif Moonweel Launcher oyuncuları ve özel sohbet"
+              className="w-full flex items-center justify-between rounded-lg bg-sky-500/10 hover:bg-sky-500/18 border border-sky-400/28 px-2 py-1 text-[10.5px] font-semibold text-sky-100 transition-colors tabular-nums"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 rounded-[3px] bg-gradient-to-br from-sky-400 to-blue-600 text-[8px] font-black text-white inline-flex items-center justify-center">
+                  M
+                </span>
+                {launcherPlayers} launcher
+              </span>
+              <span className="text-[9.5px] text-sky-300">Sohbet →</span>
+            </button>
           </div>
           <button
             type="button"
@@ -1212,6 +1317,24 @@ export const OverlayView: React.FC = () => {
             onChangeLyricsMode={handleChangeLyricsMode}
             onChangeLyricsPos={handleChangeLyricsPos}
             onChangeLyricsOffset={handleChangeLyricsOffset}
+          />
+        )}
+
+        {/* TAB 3.5: MOONWEEL LAUNCHER SOHBETİ */}
+        {tab === 'chat' && (
+          <OverlayChatTab
+            playerName={playerName}
+            activeLaunchers={launcherPlayers}
+            users={socialUsers}
+            messages={socialMessages}
+            currentServer={socialServer}
+            tabBadge={socialTabBadge}
+            chatEcho={socialChatEcho}
+            sending={chatSending}
+            error={chatError}
+            onSend={handleSendChat}
+            onToggleTabBadge={handleToggleTabBadge}
+            onToggleChatEcho={handleToggleChatEcho}
           />
         )}
 

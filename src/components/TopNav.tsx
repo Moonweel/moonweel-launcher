@@ -165,6 +165,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
   const online = serverStatus?.server?.online ?? false;
   const players = serverStatus?.server?.players ?? 0;
+  const launcherPlayers = serverStatus?.activeLaunchers ?? 0;
   const firstRunning = running[0];
   const runningProfile = firstRunning ? profiles.find((p) => p.id === firstRunning.profileId) : null;
 
@@ -236,6 +237,18 @@ export const TopNav: React.FC<TopNavProps> = ({
             </>
           )}
         </button>
+
+        <div
+          data-testid="active-launchers-pill"
+          title={en ? 'Players currently using Moonweel Launcher' : 'Şu an Moonweel Launcher ile oynayan aktif oyuncu sayısı'}
+          className="hidden lg:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-sky-500/12 border border-sky-400/35 text-[11px] font-semibold text-sky-100"
+        >
+          <span className="w-4 h-4 rounded-[4px] bg-gradient-to-br from-sky-400 to-blue-600 text-[9px] font-black text-white inline-flex items-center justify-center shadow-[0_0_8px_rgba(56,189,248,0.55)] shrink-0">
+            M
+          </span>
+          <span className="tabular-nums font-extrabold text-white">{launcherPlayers}</span>
+          <span className="text-sky-200/85 text-[10.5px]">{en ? 'active' : 'aktif'}</span>
+        </div>
       </div>
 
       {/* Center: Primary Labeled Navigation Ribbon with GPU Sliding Active Pill */}

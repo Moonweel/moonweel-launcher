@@ -64,11 +64,14 @@ import {
 import { getMachineHwid, getSecondaryBoardId } from './hwid';
 import {
   APP_VERSION,
+  LauncherChatMessage,
   claimLauncherReward,
   fetchBlacklist,
   fetchModpack,
   fetchRewardStatus,
-  fetchServerStatus
+  fetchServerStatus,
+  pollLauncherChat,
+  sendLauncherChat
 } from './apiClient';
 import { ParsedModMeta, checkSingleMod, parseModJarMeta, scanModsFolder } from './mc/cheatScanner';
 import { detectBestJavaAsync, installTemurinJava21, probeJavaAsync } from './mc/javaManager';
@@ -189,6 +192,7 @@ function toggleOverlayWindow(forceShow?: boolean): boolean {
       try { overlayWindow.blur(); } catch {}
       overlayWindow.hide();
       syncMusicHudWindow();
+      syncSocialBridgePump();
       if ((!config?.settings?.musicHudEnabled && config?.settings?.musicLyricsEnabled === false) || getRunningInstances().length === 0) {
         shutdownMediaController();
       }
@@ -216,6 +220,8 @@ function toggleOverlayWindow(forceShow?: boolean): boolean {
     }
     getMediaState(wantSpot).then((snap) => broadcastMediaUpdate(snap)).catch(() => {});
     syncMusicHudWindow();
+    syncSocialBridgePump();
+    pollSocialState(true).catch(() => {});
     return true;
   }
 
@@ -250,6 +256,7 @@ function toggleOverlayWindow(forceShow?: boolean): boolean {
   });
   overlayWindow.on('closed', () => {
     overlayWindow = null;
+    syncSocialBridgePump();
   });
   overlayWindow.once('ready-to-show', () => {
     if (!overlayWindow || overlayWindow.isDestroyed()) return;
@@ -264,6 +271,8 @@ function toggleOverlayWindow(forceShow?: boolean): boolean {
     }
     getMediaState(wantSpot).then((snap) => broadcastMediaUpdate(snap)).catch(() => {});
     syncMusicHudWindow();
+    syncSocialBridgePump();
+    pollSocialState(true).catch(() => {});
   });
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {
@@ -517,6 +526,181 @@ function broadcastMediaUpdate(snap: any): void {
   if (lyricsHudWindow && !lyricsHudWindow.isDestroyed() && lyricsHudWindow.isVisible()) {
     lyricsHudWindow.webContents.send('media:update', snap);
   }
+}
+
+// Live Moonweel Launcher social bridge: active player list (TAB M icon) & client-side cross-server chat
+let socialTimer: NodeJS.Timeout | null = null;
+let socialTimerMode: 'none' | 'fast' | 'slow' = 'none';
+let socialPollInFlight = false;
+let lastSocialPollAt = 0;
+let lastSocialChatId = 0;
+let socialSeeded = false;
+let socialActiveCount = 0;
+let socialOnlineUsers: string[] = [];
+let socialMessages: LauncherChatMessage[] = [];
+let socialCurrentServer = '';
+let lastSocialFileSig = '';
+
+function readCurrentMcServer(): string {
+  for (const r of getRunningInstances()) {
+    try {
+      const p = path.join(getInstanceDir(r.profileId), 'config', 'moonweel-server-now.txt');
+      if (fs.existsSync(p)) {
+        const txt = fs.readFileSync(p, 'utf8').trim().slice(0, 36);
+        if (txt) return txt;
+      }
+    } catch {}
+  }
+  return '';
+}
+
+function writeSocialBridgeFiles(force = false): void {
+  const running = getRunningInstances();
+  if (running.length === 0) return;
+  const dirs = Array.from(new Set(running.map((r) => getInstanceDir(r.profileId)))).sort();
+  const selfName = (running[0]?.username || config?.activeUsername || '').trim();
+  const showTabBadge = config?.settings?.socialTabBadge !== false;
+  const echoChat = config?.settings?.socialChatEcho !== false;
+  const inbox = socialMessages.slice(-25).map((m) => ({
+    id: m.id,
+    u: m.username,
+    s: m.server || '',
+    t: m.text
+  }));
+  const payload = JSON.stringify({
+    self: selfName,
+    showTabBadge,
+    echoChat,
+    users: socialOnlineUsers,
+    inbox
+  });
+  const sig = `${dirs.join('|')}::${payload}`;
+  if (!force && sig === lastSocialFileSig) return;
+  lastSocialFileSig = sig;
+  for (const dir of dirs) {
+    try {
+      const cfgDir = path.join(dir, 'config');
+      fs.mkdirSync(cfgDir, { recursive: true });
+      writeFileAtomicSafe(path.join(cfgDir, 'moonweel-social.json'), payload);
+    } catch {}
+  }
+}
+
+function broadcastSocialUpdate(newCount = 0, notifyMain = false): void {
+  const tabBadge = config?.settings?.socialTabBadge !== false;
+  const chatEcho = config?.settings?.socialChatEcho !== false;
+  if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
+    try {
+      overlayWindow.webContents.send('social:update', {
+        activeLaunchers: socialActiveCount,
+        users: socialOnlineUsers,
+        messages: socialMessages,
+        currentServer: socialCurrentServer,
+        tabBadge,
+        chatEcho,
+        newCount
+      });
+    } catch {}
+  }
+  if (notifyMain && mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send('social:update', {
+        activeLaunchers: socialActiveCount,
+        users: socialOnlineUsers,
+        currentServer: socialCurrentServer
+      });
+    } catch {}
+  }
+}
+
+function appendSocialMessages(incoming: LauncherChatMessage[]): number {
+  if (!Array.isArray(incoming) || incoming.length === 0) return 0;
+  const seen = new Set(socialMessages.map((m) => m.id));
+  let added = 0;
+  for (const m of incoming) {
+    if (!m || typeof m.id !== 'number' || !m.username || !m.text) continue;
+    if (m.id > lastSocialChatId) lastSocialChatId = m.id;
+    if (seen.has(m.id)) continue;
+    seen.add(m.id);
+    socialMessages.push({
+      id: m.id,
+      username: String(m.username).slice(0, 20),
+      server: String(m.server || '').slice(0, 36),
+      text: String(m.text).slice(0, 200),
+      ts: Number(m.ts || Math.floor(Date.now() / 1000))
+    });
+    added++;
+  }
+  if (socialMessages.length > 80) {
+    socialMessages = socialMessages.slice(-80);
+  }
+  return added;
+}
+
+async function pollSocialState(force = false): Promise<void> {
+  if (process.env.MOONWEEL_CAPTURE_PATH) return;
+  const now = Date.now();
+  if (socialPollInFlight) return;
+  if (!force && now - lastSocialPollAt < 2200) return;
+  socialPollInFlight = true;
+  try {
+    socialCurrentServer = readCurrentMcServer();
+    const res = await pollLauncherChat(lastSocialChatId, lastSocialChatId === 0 ? 40 : 60);
+    lastSocialPollAt = Date.now();
+    if (!res?.ok) return;
+    const prevCount = socialActiveCount;
+    const prevUsersKey = socialOnlineUsers.join(',');
+    if (typeof res.activeLaunchers === 'number' && Number.isFinite(res.activeLaunchers)) {
+      socialActiveCount = Math.max(0, Math.floor(res.activeLaunchers));
+    }
+    if (Array.isArray(res.users)) {
+      socialOnlineUsers = res.users
+        .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+        .map((u) => u.trim().slice(0, 20));
+    }
+    const added = appendSocialMessages(Array.isArray(res.messages) ? res.messages : []);
+    const unreadDelta = socialSeeded ? added : 0;
+    socialSeeded = true;
+    const countChanged = socialActiveCount !== prevCount;
+    const usersChanged = socialOnlineUsers.join(',') !== prevUsersKey;
+    writeSocialBridgeFiles(false);
+    if (added > 0 || countChanged || usersChanged || force) {
+      broadcastSocialUpdate(unreadDelta, countChanged || force);
+    }
+  } catch {
+    // Non-fatal transient network failure
+  } finally {
+    socialPollInFlight = false;
+  }
+}
+
+function stopSocialBridgePump(): void {
+  if (socialTimer) {
+    clearInterval(socialTimer);
+    socialTimer = null;
+  }
+  socialTimerMode = 'none';
+}
+
+function syncSocialBridgePump(): void {
+  if (process.env.MOONWEEL_CAPTURE_PATH) return;
+  const hasRunning = getRunningInstances().length > 0;
+  const overlayVisible = Boolean(overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible());
+  const mainAlive = Boolean(mainWindow && !mainWindow.isDestroyed());
+  const nextMode: 'none' | 'fast' | 'slow' = hasRunning || overlayVisible ? 'fast' : mainAlive ? 'slow' : 'none';
+  if (hasRunning) {
+    writeSocialBridgeFiles(false);
+  }
+  if (nextMode === socialTimerMode) return;
+  stopSocialBridgePump();
+  socialTimerMode = nextMode;
+  if (nextMode === 'none') return;
+  const periodMs = nextMode === 'fast' ? 4000 : 25000;
+  pollSocialState(nextMode === 'fast').catch(() => {});
+  socialTimer = setInterval(() => {
+    if (nextMode === 'slow' && mainWindow && !mainWindow.isDestroyed() && mainWindow.isMinimized()) return;
+    pollSocialState(false).catch(() => {});
+  }, periodMs);
 }
 
 let lastMcClientRect: Electron.Rectangle | null = null;
@@ -988,6 +1172,10 @@ function emitState() {
     syncHudFocusWatcher();
     syncMusicHudWindow();
     syncLyricsHudWindow();
+    syncSocialBridgePump();
+  }
+  if (isRunning) {
+    writeSocialBridgeFiles(false);
   }
   if (isRunning && config?.pendingSkinId && running.some((r) => Boolean(r.sessionId))) {
     schedulePendingSkinSync(3000);
@@ -1112,6 +1300,7 @@ function createWindow() {
       clearTimeout(hudReliftTimer);
       hudReliftTimer = null;
     }
+    stopSocialBridgePump();
     shutdownMediaController();
   });
   mainWindow.on('ready-to-show', () => {
@@ -1367,8 +1556,21 @@ function registerIpc() {
         pushNativeMediaSnapshot(lastNativeSnap, true);
       }
     }
+    let socialChanged = false;
+    if (typeof partial.socialTabBadge === 'boolean' && s.socialTabBadge !== partial.socialTabBadge) {
+      s.socialTabBadge = partial.socialTabBadge;
+      socialChanged = true;
+    }
+    if (typeof partial.socialChatEcho === 'boolean' && s.socialChatEcho !== partial.socialChatEcho) {
+      s.socialChatEcho = partial.socialChatEcho;
+      socialChanged = true;
+    }
     saveConfigSoon(config, 150);
     if (hotkeyChanged) registerOverlayHotkey();
+    if (socialChanged) {
+      writeSocialBridgeFiles(true);
+      broadcastSocialUpdate(0, true);
+    }
     if (musicHudChanged || lyricsHudChanged) {
       syncNativeMediaPump();
       syncHudFocusWatcher();
@@ -1414,6 +1616,7 @@ function registerIpc() {
           try { musicHudWindow.destroy(); } catch {}
           musicHudWindow = null;
         }
+        stopSocialBridgePump();
         shutdownMediaController();
         flushPendingConfig();
       }
@@ -2270,11 +2473,70 @@ function registerIpc() {
     }
   });
 
+  // Moonweel Launcher Social (active count, TAB M badge & client-side global chat)
+  ipcMain.handle('social:get', async () => {
+    if (Date.now() - lastSocialPollAt > 3000) {
+      await pollSocialState(false);
+    } else {
+      socialCurrentServer = readCurrentMcServer();
+    }
+    return {
+      ok: true,
+      activeLaunchers: socialActiveCount,
+      users: socialOnlineUsers,
+      messages: socialMessages,
+      currentServer: socialCurrentServer,
+      tabBadge: config?.settings?.socialTabBadge !== false,
+      chatEcho: config?.settings?.socialChatEcho !== false
+    };
+  });
+  ipcMain.handle('social:send', async (_ev, rawText: string) => {
+    const text = String(rawText || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 200);
+    if (!text) return { ok: false, error: 'Mesaj boş olamaz.' };
+    const running = getRunningInstances();
+    const run = running.find((r) => Boolean(r.sessionId)) || running[0];
+    const nick = (run?.username || config.activeUsername || '').trim();
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(nick)) {
+      return { ok: false, error: 'Önce geçerli bir kullanıcı adı belirle.' };
+    }
+    const server = readCurrentMcServer();
+    socialCurrentServer = server;
+    try {
+      const res = await sendLauncherChat({
+        username: nick,
+        hwid: machineHwid,
+        sessionId: run?.sessionId || null,
+        server,
+        text
+      });
+      if (res?.ok && res.message) {
+        appendSocialMessages([res.message]);
+        if (typeof res.activeLaunchers === 'number' && Number.isFinite(res.activeLaunchers)) {
+          socialActiveCount = Math.max(0, Math.floor(res.activeLaunchers));
+        }
+        writeSocialBridgeFiles(true);
+        broadcastSocialUpdate(0, true);
+        return { ok: true, message: res.message, activeLaunchers: socialActiveCount };
+      }
+      const code = String(res?.code || '').toUpperCase();
+      return {
+        ok: false,
+        code,
+        error: res?.error || (code === 'RATE_LIMIT' ? 'Çok hızlı mesaj gönderiyorsun, biraz bekle.' : 'Mesaj gönderilemedi.')
+      };
+    } catch {
+      return { ok: false, error: 'Sohbet sunucusuna bağlanılamadı.' };
+    }
+  });
+
   // Moonweel API
   ipcMain.handle('api:status', async () => {
     const st = await fetchServerStatus();
     if (st?.server && typeof st.server.players === 'number') {
       cachedPlayers = st.server.players;
+    }
+    if (typeof st?.activeLaunchers === 'number' && Number.isFinite(st.activeLaunchers)) {
+      socialActiveCount = Math.max(0, Math.floor(st.activeLaunchers));
     }
     const rDid = String(st?.discordClientId || '').trim();
     if (DISCORD_ID_RE.test(rDid)) {
@@ -2348,6 +2610,7 @@ app.whenReady().then(() => {
     setTimeout(() => warmLaunchEnvironment(config), 900);
     registerOverlayHotkey();
     syncMusicHudWindow();
+    setTimeout(() => syncSocialBridgePump(), 1500);
     setTimeout(() => {
       detectBestJavaAsync(21, config?.settings?.javaPath).catch(() => {});
       syncDiscordRpc();
@@ -2370,6 +2633,7 @@ app.on('before-quit', (ev) => {
     try { musicHudWindow.destroy(); } catch {}
     musicHudWindow = null;
   }
+  stopSocialBridgePump();
   shutdownMediaController();
   flushPendingConfig();
   cancelMicrosoftLogin();
