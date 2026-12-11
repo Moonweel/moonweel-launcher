@@ -1,0 +1,880 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Default Theme: Moonweel Sapphire */
+:root,
+html[data-theme='sapphire'] {
+  color-scheme: dark;
+  --mw-rail: 8 13 24;
+  --mw-canvas: 12 19 34;
+  --mw-panel: 10 16 30;
+  --mw-surface: 18 28 49;
+  --mw-surface-hover: 25 38 66;
+  --mw-surface-active: 33 49 84;
+  --mw-input: 9 15 29;
+  --mw-border: 30 45 74;
+  --mw-text: #eaf1fb;
+  --mw-scroll: #223354;
+  --mw-scroll-hover: #334c7d;
+  --mw-glow-a: rgba(37, 99, 235, 0.22);
+  --mw-glow-b: rgba(56, 189, 248, 0.12);
+}
+
+/* Classic Carbon Dark */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --mw-rail: 17 19 23;
+  --mw-canvas: 22 24 29;
+  --mw-panel: 19 22 27;
+  --mw-surface: 29 32 39;
+  --mw-surface-hover: 38 42 51;
+  --mw-surface-active: 46 51 62;
+  --mw-input: 16 18 22;
+  --mw-border: 45 50 61;
+  --mw-text: #eceff4;
+  --mw-scroll: #2f3542;
+  --mw-scroll-hover: #464f62;
+  --mw-glow-a: rgba(var(--mw-accent-deep), 0.12);
+  --mw-glow-b: rgba(var(--mw-accent), 0.06);
+}
+
+/* True OLED Pitch Black */
+html[data-theme='oled'] {
+  color-scheme: dark;
+  --mw-rail: 0 0 0;
+  --mw-canvas: 3 4 7;
+  --mw-panel: 0 0 0;
+  --mw-surface: 12 14 19;
+  --mw-surface-hover: 20 23 31;
+  --mw-surface-active: 28 33 44;
+  --mw-input: 6 7 10;
+  --mw-border: 31 36 48;
+  --mw-text: #f3f6fb;
+  --mw-scroll: #1f2430;
+  --mw-scroll-hover: #323b4f;
+  --mw-glow-a: rgba(var(--mw-accent-deep), 0.1);
+  --mw-glow-b: rgba(0, 0, 0, 0);
+}
+
+/* Crisp Clean Light */
+html[data-theme='light'] {
+  color-scheme: light;
+  --mw-rail: 232 238 247;
+  --mw-canvas: 243 246 251;
+  --mw-panel: 236 241 249;
+  --mw-surface: 255 255 255;
+  --mw-surface-hover: 237 242 250;
+  --mw-surface-active: 223 232 246;
+  --mw-input: 241 245 251;
+  --mw-border: 206 217 234;
+  --mw-text: #0f172a;
+  --mw-scroll: #bccae0;
+  --mw-scroll-hover: #94a8c7;
+  --mw-glow-a: rgba(var(--mw-accent), 0.12);
+  --mw-glow-b: rgba(var(--mw-accent-deep), 0.06);
+}
+
+/* Accent Palettes */
+:root,
+html[data-accent='sky'] {
+  --mw-accent: 56 189 248;
+  --mw-accent-hover: 96 205 250;
+  --mw-accent-deep: 37 99 235;
+}
+html[data-accent='indigo'] {
+  --mw-accent: 129 140 248;
+  --mw-accent-hover: 165 180 252;
+  --mw-accent-deep: 79 70 229;
+}
+html[data-accent='amethyst'] {
+  --mw-accent: 192 132 252;
+  --mw-accent-hover: 216 180 254;
+  --mw-accent-deep: 147 51 234;
+}
+html[data-accent='emerald'] {
+  --mw-accent: 27 217 106;
+  --mw-accent-hover: 52 232 126;
+  --mw-accent-deep: 5 150 105;
+}
+html[data-accent='gold'] {
+  --mw-accent: 251 191 36;
+  --mw-accent-hover: 252 211 77;
+  --mw-accent-deep: 217 119 6;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: rgb(var(--mw-canvas));
+    color: var(--mw-text);
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  input[type='checkbox'].mw-check {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 17px;
+    height: 17px;
+    border-radius: 5px;
+    border: 1.5px solid rgb(var(--mw-border));
+    background-color: rgb(var(--mw-input));
+    cursor: pointer;
+    position: relative;
+    transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    flex-shrink: 0;
+  }
+
+  input[type='checkbox'].mw-check:hover {
+    border-color: rgb(var(--mw-accent) / 0.7);
+  }
+
+  input[type='checkbox'].mw-check:checked {
+    background: linear-gradient(135deg, rgb(var(--mw-accent)), rgb(var(--mw-accent-deep)));
+    border-color: rgb(var(--mw-accent));
+    box-shadow: 0 0 8px rgb(var(--mw-accent) / 0.35);
+  }
+
+  input[type='checkbox'].mw-check:checked::after {
+    content: '';
+    position: absolute;
+    left: 5px;
+    top: 2px;
+    width: 4.5px;
+    height: 8.5px;
+    border: solid #ffffff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+}
+
+.mw-canvas-bg {
+  background-color: rgb(var(--mw-canvas));
+  background-image:
+    radial-gradient(ellipse 68% 42% at 24% -6%, var(--mw-glow-a), transparent 70%),
+    radial-gradient(ellipse 52% 36% at 88% 4%, var(--mw-glow-b), transparent 65%);
+}
+
+html[data-effects='off'] .mw-canvas-bg {
+  background-image: none;
+}
+
+html[data-effects='off'] *,
+html[data-effects='off'] *::before,
+html[data-effects='off'] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Freeze CSS transitions & compositor animations while Minecraft is focused in front of the launcher */
+html[data-game-idle='on'] *,
+html[data-game-idle='on'] *::before,
+html[data-game-idle='on'] *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
+.mw-btn-primary {
+  background: linear-gradient(135deg, rgb(var(--mw-accent)) 0%, rgb(var(--mw-accent-deep)) 100%);
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 8px 22px rgb(var(--mw-accent-deep) / 0.38);
+  transition: filter 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.mw-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 10px 26px rgb(var(--mw-accent) / 0.42);
+}
+
+.mw-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.mw-toggle-on {
+  background: linear-gradient(135deg, rgb(var(--mw-accent-deep)) 0%, rgb(var(--mw-accent)) 100%);
+  box-shadow: 0 0 10px rgb(var(--mw-accent) / 0.32);
+}
+
+/* Light theme readable surface & text mapping */
+html[data-theme='light'] .text-white {
+  color: #0f172a;
+}
+html[data-theme='light'] .mw-btn-primary,
+html[data-theme='light'] .mw-btn-primary *,
+html[data-theme='light'] .mw-hero-keep-dark,
+html[data-theme='light'] .mw-hero-keep-dark .text-white,
+html[data-theme='light'] .mw-keep-white {
+  color: #ffffff !important;
+}
+html[data-theme='light'] .text-zinc-100,
+html[data-theme='light'] .text-zinc-200,
+html[data-theme='light'] .text-slate-100,
+html[data-theme='light'] .text-slate-200,
+html[data-theme='light'] .text-sky-100,
+html[data-theme='light'] .text-sky-200 {
+  color: #1e293b;
+}
+html[data-theme='light'] .mw-hero-keep-dark .text-slate-300,
+html[data-theme='light'] .mw-hero-keep-dark .text-slate-300\/85,
+html[data-theme='light'] .mw-hero-keep-dark .text-slate-400,
+html[data-theme='light'] .mw-hero-keep-dark .text-sky-100,
+html[data-theme='light'] .mw-hero-keep-dark .text-sky-200,
+html[data-theme='light'] .mw-hero-keep-dark .text-zinc-300 {
+  color: #dbeafe !important;
+}
+html[data-theme='light'] .text-zinc-300,
+html[data-theme='light'] .text-zinc-400,
+html[data-theme='light'] .text-slate-300,
+html[data-theme='light'] .text-slate-400 {
+  color: #475569;
+}
+html[data-theme='light'] .text-zinc-500,
+html[data-theme='light'] .text-slate-500 {
+  color: #64748b;
+}
+html[data-theme='light'] .text-accent,
+html[data-theme='light'] .text-sky-300 {
+  color: rgb(var(--mw-accent-deep));
+}
+html[data-theme='light'] .mw-installed-pill,
+html[data-theme='light'] .text-emerald-300 {
+  color: #047857;
+}
+html[data-theme='light'] .mw-sky-card .text-white,
+html[data-theme='light'] .mw-sky-card .text-slate-200 {
+  color: #ffffff !important;
+}
+html[data-theme='light'] .mw-sky-card .text-emerald-300 {
+  color: #6ee7b7 !important;
+}
+html[data-theme='light'] .bg-\[\#0e1629\],
+html[data-theme='light'] .bg-\[\#0a101e\],
+html[data-theme='light'] .bg-\[\#09101f\],
+html[data-theme='light'] .bg-\[\#12141a\],
+html[data-theme='light'] .bg-\[\#111317\],
+html[data-theme='light'] .bg-\[\#12151a\] {
+  background-color: rgb(var(--mw-input)) !important;
+}
+html[data-theme='light'] .mw-hero-keep-dark .bg-\[\#09101f\] {
+  background-color: rgba(9, 16, 31, 0.72) !important;
+  color: #f1f5f9 !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+}
+html[data-theme='light'] .mw-brand-word {
+  background: linear-gradient(90deg, #0f172a, rgb(var(--mw-accent-deep)));
+  -webkit-background-clip: text;
+  color: transparent !important;
+}
+
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.selectable {
+  user-select: text;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--mw-scroll);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--mw-scroll-hover);
+}
+
+input[type='range'].mw-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgb(var(--mw-border));
+  outline: none;
+}
+
+input[type='range'].mw-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, rgb(var(--mw-accent-hover)), rgb(var(--mw-accent-deep)));
+  border: 2px solid rgb(var(--mw-rail));
+  cursor: pointer;
+  box-shadow: 0 0 0 3px rgb(var(--mw-accent) / 0.24);
+  transition: transform 0.12s ease;
+}
+
+input[type='range'].mw-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+@keyframes mwEqPulse {
+  0%, 100% { height: 28%; opacity: 0.72; }
+  50% { height: 100%; opacity: 1; }
+}
+
+.mw-eq-bar {
+  height: 45%;
+  animation: mwEqPulse 0.86s ease-in-out infinite;
+}
+
+/* =========================================================
+   Moonweel v2.5.0 Cinematic GPU Motion System
+   (Pure transform/opacity compositing; auto-pauses when
+    Minecraft is focused via html[data-game-idle='on'])
+   ========================================================= */
+
+@keyframes mwSplashLogoIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.54) translate3d(0, 22px, 0) rotate(-7deg);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.045) translate3d(0, -2px, 0) rotate(0.8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes mwSplashRingPulse {
+  0% {
+    opacity: 0.62;
+    transform: scale(0.76);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.92);
+  }
+}
+
+@keyframes mwSpinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes mwSplashTextReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 110%, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mwSplashSubIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mwSplashFlare {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleX(0.18);
+  }
+  45% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scaleX(1.06);
+  }
+  100% {
+    opacity: 0.36;
+    transform: translate(-50%, -50%) scaleX(1);
+  }
+}
+
+@keyframes mwBadgeGlint {
+  0% { transform: translate3d(-150%, 0, 0) skewX(-24deg); opacity: 0; }
+  18% { opacity: 0.9; }
+  45%, 100% { transform: translate3d(210%, 0, 0) skewX(-24deg); opacity: 0; }
+}
+
+@keyframes mwWordShimmer {
+  0% { background-position: 120% 50%; }
+  100% { background-position: -110% 50%; }
+}
+
+@keyframes mwSplashGridDrift {
+  0% { transform: perspective(460px) rotateX(68deg) translate3d(0, 0, 0); }
+  100% { transform: perspective(460px) rotateX(68deg) translate3d(0, 48px, 0); }
+}
+
+@keyframes mwSplashSpark {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.5);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--mw-dx, 8px), -190px, 0) scale(1.1);
+  }
+}
+
+@keyframes mwOrbFloatA {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(38px, 24px, 0) scale(1.09); }
+}
+
+@keyframes mwOrbFloatB {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-34px, -22px, 0) scale(1.08); }
+}
+
+@keyframes mwShellTopIn {
+  0% { opacity: 0; transform: translate3d(0, -10px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes mwShellDockIn {
+  0% { opacity: 0; transform: translate3d(0, 14px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes mwPageEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.993);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mwTabEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mwOverlayIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.968) translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mwStaggerUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 13px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mwPopDown {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.955);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mwPopUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.955);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mwFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes mwModalIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.935) translate3d(0, 14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mwBannerIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -100%, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mwToastIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(28px, 4px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mwToastDrain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes mwBtnSheen {
+  0%, 62% { transform: translate3d(-160%, 0, 0) skewX(-24deg); opacity: 0; }
+  70% { opacity: 0.45; }
+  94%, 100% { transform: translate3d(260%, 0, 0) skewX(-24deg); opacity: 0; }
+}
+
+@keyframes mwHeroKenBurns {
+  0% { transform: scale(1.03) translate3d(0, 0, 0); }
+  100% { transform: scale(1.1) translate3d(-1.6%, -1.2%, 0); }
+}
+
+@keyframes mwHeroMote {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.6);
+  }
+  25% {
+    opacity: 0.72;
+  }
+  75% {
+    opacity: 0.42;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--mw-dx, 10px), -125px, 0) scale(1.05);
+  }
+}
+
+@keyframes mwAvatarFloat {
+  0%, 100% { transform: translate3d(0, 0px, 0); }
+  50% { transform: translate3d(0, -6px, 0); }
+}
+
+@keyframes mwPedestalPulse {
+  0%, 100% { opacity: 0.65; transform: rotateX(74deg) scale(1); }
+  50% { opacity: 0.96; transform: rotateX(74deg) scale(0.93); }
+}
+
+@keyframes mwLivePing {
+  0% { transform: scale(1); opacity: 0.72; }
+  75%, 100% { transform: scale(2.35); opacity: 0; }
+}
+
+@keyframes mwProgressFlow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.mw-splash-logo {
+  animation: mwSplashLogoIn 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+.mw-splash-ring {
+  animation: mwSplashRingPulse 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+.mw-splash-orbit {
+  animation: mwSpinSlow 11s linear infinite;
+  will-change: transform;
+}
+.mw-splash-orbit-rev {
+  animation: mwSpinSlow 7.6s linear infinite reverse;
+  will-change: transform;
+}
+.mw-splash-word {
+  animation:
+    mwSplashTextReveal 0.64s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both,
+    mwWordShimmer 2.4s ease-in-out 0.25s infinite;
+  will-change: transform, opacity;
+}
+.mw-splash-sub {
+  animation: mwSplashSubIn 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+}
+.mw-splash-flare {
+  animation: mwSplashFlare 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+}
+.mw-splash-badge-glint {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  width: 58%;
+  animation: mwBadgeGlint 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.28s infinite;
+}
+.mw-splash-grid {
+  animation: mwSplashGridDrift 2.6s linear infinite;
+  will-change: transform;
+}
+.mw-splash-spark {
+  animation: mwSplashSpark 3.4s ease-out infinite both;
+  will-change: transform, opacity;
+}
+.mw-orb-a {
+  animation: mwOrbFloatA 11s ease-in-out infinite;
+  will-change: transform;
+}
+.mw-orb-b {
+  animation: mwOrbFloatB 13.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mw-shell-top-in {
+  animation: mwShellTopIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mw-shell-dock-in {
+  animation: mwShellDockIn 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+.mw-page-enter {
+  height: 100%;
+  width: 100%;
+  animation: mwPageEnter 0.23s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mw-tab-enter {
+  animation: mwTabEnter 0.19s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mw-overlay-in {
+  animation: mwOverlayIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.mw-stagger {
+  animation: mwStaggerUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) var(--mw-delay, 0ms) both;
+}
+.mw-pop-down {
+  transform-origin: top right;
+  animation: mwPopDown 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.mw-pop-up {
+  transform-origin: bottom left;
+  animation: mwPopUp 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.mw-fade-in {
+  animation: mwFadeIn 0.18s ease-out both;
+}
+.mw-modal-in {
+  animation: mwModalIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.mw-banner-in {
+  animation: mwBannerIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mw-toast-in {
+  animation: mwToastIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.mw-toast-drain {
+  transform-origin: left center;
+  animation: mwToastDrain 4.2s linear forwards;
+}
+.mw-chip-in {
+  animation: mwStaggerUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mw-btn-sheen {
+  position: relative;
+  overflow: hidden;
+}
+.mw-btn-sheen::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 44%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.52), transparent);
+  animation: mwBtnSheen 4.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.mw-card-glare {
+  position: relative;
+  overflow: hidden;
+}
+.mw-card-glare::after {
+  content: '';
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 46%;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent);
+  transform: translate3d(-165%, 0, 0) skewX(-24deg);
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+.mw-card-glare:hover::after {
+  opacity: 1;
+  transform: translate3d(285%, 0, 0) skewX(-24deg);
+}
+
+.mw-hero-kenburns {
+  animation: mwHeroKenBurns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.mw-hero-mote {
+  animation: mwHeroMote 5.8s ease-out infinite both;
+  will-change: transform, opacity;
+}
+.mw-avatar-float {
+  animation: mwAvatarFloat 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+.mw-pedestal-ring {
+  animation: mwPedestalPulse 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.mw-live-dot {
+  position: relative;
+}
+.mw-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: inherit;
+  animation: mwLivePing 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+.mw-progress-flow {
+  background-image: linear-gradient(
+    90deg,
+    rgb(var(--mw-accent-deep)) 0%,
+    rgb(var(--mw-accent)) 38%,
+    rgb(var(--mw-accent-hover)) 52%,
+    rgb(var(--mw-accent)) 68%,
+    rgb(var(--mw-accent-deep)) 100%
+  );
+  background-size: 200% 100%;
+  animation: mwProgressFlow 1.65s linear infinite;
+}
+
+.mw-nav-slider {
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease;
+  will-change: transform, width;
+}
+
+.mw-hover-lift {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.2s ease;
+}
+.mw-hover-lift:hover:not(:disabled) {
+  transform: translate3d(0, -1.5px, 0);
+}
+.mw-hover-lift:active:not(:disabled) {
+  transform: translate3d(0, 0, 0) scale(0.98);
+}
+
+/* Respect user Low-Effects toggle & OS reduced-motion setting */
+html[data-effects='off'] .mw-hero-kenburns,
+html[data-effects='off'] .mw-hero-mote,
+html[data-effects='off'] .mw-orb-a,
+html[data-effects='off'] .mw-orb-b,
+html[data-effects='off'] .mw-avatar-float,
+html[data-effects='off'] .mw-pedestal-ring,
+html[data-effects='off'] .mw-live-dot::after,
+html[data-effects='off'] .mw-btn-sheen::after,
+html[data-effects='off'] .mw-splash-grid,
+html[data-effects='off'] .mw-splash-spark,
+html[data-effects='off'] .mw-splash-ring,
+html[data-effects='off'] .mw-splash-orbit,
+html[data-effects='off'] .mw-splash-orbit-rev {
+  animation: none !important;
+}
+
+html[data-hud='transparent'],
+html[data-hud='transparent'] body,
+html[data-hud='transparent'] #root {
+  color-scheme: normal !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  overflow: hidden !important;
+}
+
+@keyframes mw-lyric-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mw-lyric-in {
+  animation: mw-lyric-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

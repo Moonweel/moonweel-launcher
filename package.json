@@ -1,0 +1,117 @@
+{
+  "name": "moonweel-launcher",
+  "version": "2.5.11",
+  "description": "Moonweel Network Resmi Minecraft Launcher — 3D Skin Seçici, çoklu sürüm/yükleyici, Ultra FPS motoru ve 1x Amethyst Key ödülü.",
+  "author": "Moonweel Network",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://moonweel.net/launcher/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Moonweel/moonweel-launcher.git"
+  },
+  "main": "dist-electron/main.js",
+  "private": true,
+  "scripts": {
+    "prepare-build": "node scripts/prepare-build.mjs",
+    "dev": "vite",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:web": "vite build",
+    "build": "npm run prepare-build && npm run build:electron && npm run build:web",
+    "clean:releases": "node scripts/clean-old-releases.mjs",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 && npm run clean:releases",
+    "pack:dir": "npm run build && electron-builder --dir --x64"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.7",
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.12",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.21",
+    "electron": "^35.0.3",
+    "electron-builder": "^25.1.8",
+    "lucide-react": "^0.483.0",
+    "postcss": "^8.4.53",
+    "rcedit": "^5.0.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2"
+  },
+  "build": {
+    "appId": "net.moonweel.launcher",
+    "productName": "Moonweel Launcher",
+    "copyright": "Copyright © 2026 Moonweel Network",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "build/moonweel-bridge-1.0.4.jar",
+        "to": "moonweel-bridge-1.0.4.jar"
+      },
+      {
+        "from": "build/moonweel-media.exe",
+        "to": "moonweel-media.exe"
+      },
+      {
+        "from": "build/moonweel-updater.exe",
+        "to": "moonweel-updater.exe"
+      }
+    ],
+    "afterPack": "scripts/after-pack.cjs",
+    "extraMetadata": {
+      "main": "dist-electron/main.js"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "MoonweelLauncher-Setup-${version}.exe",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Moonweel Launcher",
+      "installerLanguages": [
+        "tr_TR",
+        "en_US"
+      ],
+      "language": "1055",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

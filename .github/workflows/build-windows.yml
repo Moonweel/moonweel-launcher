@@ -1,0 +1,91 @@
+name: Build Windows Installer
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-win-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Compile native Windows helpers from C# source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fx = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
+          $csc = Join-Path $fx 'csc.exe'
+          if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+
+          $winmd = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata' -Recurse -Filter 'Windows.winmd' -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          $winRefs = if ($winmd) {
+            @("/reference:$winmd")
+          } else {
+            Get-ChildItem 'C:\Windows\System32\WinMetadata\Windows.*.winmd' | ForEach-Object { "/reference:$($_.FullName)" }
+          }
+          if (-not $winRefs -or $winRefs.Count -eq 0) { throw 'Windows WinRT metadata not found on runner' }
+
+          & $csc /nologo /target:exe /optimize+ /platform:anycpu /utf8output `
+            /out:build\moonweel-media.exe `
+            /reference:System.dll `
+            /reference:System.Core.dll `
+            /reference:System.Drawing.dll `
+            /reference:System.Web.Extensions.dll `
+            /reference:"$fx\System.Runtime.dll" `
+            /reference:"$fx\System.Runtime.WindowsRuntime.dll" `
+            @winRefs `
+            scripts\MoonweelMedia.cs
+
+          & $csc /nologo /target:winexe /optimize+ /platform:anycpu /utf8output `
+            /out:build\moonweel-updater.exe `
+            /reference:System.dll `
+            /reference:System.Core.dll `
+            /reference:System.Drawing.dll `
+            /reference:System.Windows.Forms.dll `
+            scripts\MoonweelUpdater.cs
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Electron and React bundles
+        env:
+          MOONWEEL_SIGNING_KEY: ${{ secrets.MOONWEEL_SIGNING_KEY }}
+        run: npm run build
+
+      - name: Package NSIS installer (x64)
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-ChildItem release\MoonweelLauncher-Setup-*.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Installer executable not produced' }
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Set-Content -Path release\SHA256SUMS.txt -Encoding ascii
+          Write-Host "Built $($exe.Name) ($($exe.Length) bytes) SHA-256: $hash"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonweel-launcher-win-x64
+          path: |
+            release/MoonweelLauncher-Setup-*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
