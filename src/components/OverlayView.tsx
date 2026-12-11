@@ -29,7 +29,9 @@ import {
   SkipForward,
   Play,
   Pause,
-  MessageCircle
+  MessageCircle,
+  Snowflake,
+  Flame
 } from 'lucide-react';
 import { ContentItem, LauncherChatMessage, Profile, loaderLabel, modBadgeGradient } from '../types';
 import { MusicHudCorner, MusicLyricsMode, MusicLyricsPosition, OverlayMediaState, OverlayMusicTab, SpotifyGlyph } from './OverlayMusicTab';
@@ -115,7 +117,7 @@ export const OverlayView: React.FC = () => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [hotkey, setHotkey] = useState('F9');
   const [memMb, setMemMb] = useState(4096);
-  const [appVersion, setAppVersion] = useState('2.5.15');
+  const [appVersion, setAppVersion] = useState('2.5.16');
   const [playerName, setPlayerName] = useState('Oyuncu');
   const [launcherPlayers, setLauncherPlayers] = useState(0);
   const [socialUsers, setSocialUsers] = useState<string[]>([]);
@@ -124,6 +126,7 @@ export const OverlayView: React.FC = () => {
   const [socialTabBadge, setSocialTabBadge] = useState(true);
   const [socialSelfNametag, setSocialSelfNametag] = useState(true);
   const [socialChatEcho, setSocialChatEcho] = useState(true);
+  const [winterSnowInGame, setWinterSnowInGame] = useState(true);
   const [unreadChat, setUnreadChat] = useState(0);
   const [chatSending, setChatSending] = useState(false);
   const [chatError, setChatError] = useState('');
@@ -254,6 +257,7 @@ export const OverlayView: React.FC = () => {
       setSocialTabBadge(cfg?.settings?.socialTabBadge !== false);
       setSocialSelfNametag(cfg?.settings?.socialSelfNametag !== false);
       setSocialChatEcho(cfg?.settings?.socialChatEcho !== false);
+      setWinterSnowInGame(cfg?.settings?.winterSnowInGame !== false);
       if (init?.appVersion) setAppVersion(init.appVersion);
 
       const activeId = init?.running?.[0]?.profileId || cfg?.activeProfileId;
@@ -292,6 +296,7 @@ export const OverlayView: React.FC = () => {
         if (typeof soc.tabBadge === 'boolean') setSocialTabBadge(soc.tabBadge);
         if (typeof soc.selfNametag === 'boolean') setSocialSelfNametag(soc.selfNametag);
         if (typeof soc.chatEcho === 'boolean') setSocialChatEcho(soc.chatEcho);
+        if (typeof soc.winterSnow === 'boolean') setWinterSnowInGame(soc.winterSnow);
       }
     } catch {
       setLoadingSkies(false);
@@ -453,7 +458,7 @@ export const OverlayView: React.FC = () => {
     }
   };
 
-  const applyPreset = async (id: 'ultra-fps' | 'balanced' | 'sky-visual', label: string) => {
+  const applyPreset = async (id: 'turbo-fps' | 'ultra-fps' | 'balanced' | 'sky-visual', label: string) => {
     if (!profile) return;
     const r = await window.moonweel.applyGameTweakPreset(profile.id, id);
     if (r?.ok) {
@@ -540,6 +545,7 @@ export const OverlayView: React.FC = () => {
           if (typeof snap.tabBadge === 'boolean') setSocialTabBadge(snap.tabBadge);
           if (typeof snap.selfNametag === 'boolean') setSocialSelfNametag(snap.selfNametag);
           if (typeof snap.chatEcho === 'boolean') setSocialChatEcho(snap.chatEcho);
+          if (typeof snap.winterSnow === 'boolean') setWinterSnowInGame(snap.winterSnow);
           if (typeof snap.newCount === 'number' && snap.newCount > 0 && tabRef.current !== 'chat') {
             setUnreadChat((n) => Math.min(99, n + snap.newCount));
           }
@@ -582,6 +588,25 @@ export const OverlayView: React.FC = () => {
     flash(enabled ? 'Launcher sohbeti Minecraft sohbetine yansıtılıyor.' : 'Launcher sohbeti yalnızca F9 panelinde gösterilecek.');
   }, [flash]);
 
+  const handleToggleWinterSnow = useCallback(async (enabled: boolean) => {
+    setWinterSnowInGame(enabled);
+    await window.moonweel.updateSettings({ winterSnowInGame: enabled });
+    flash(enabled ? 'Oyun içi Yılbaşı kar yağışı açıldı! (PvP nişangah temiz)' : 'Oyun içi kar yağışı kapatıldı.');
+  }, [flash]);
+
+  const handleActivateNewYearMode = async () => {
+    const nySky = skies.find((s) => s.id === 'winter-newyear') || skies[0] || null;
+    setWinterSnowInGame(true);
+    await window.moonweel.updateSettings({ winterSnowInGame: true, winterTheme: true });
+    if (profile) {
+      await patchTweaks({ timeEnabled: false, sky: true, skyboxifySmooth: true, stars: true, rainSnow: true });
+    }
+    if (nySky) {
+      await handleSelectSky(nySky);
+    }
+    flash('Yılbaşı Kış Modu aktif — çift katmanlı gökyüzü + kar yağışı!');
+  };
+
   const handleToggleDiscord = async (next: boolean) => {
     await window.moonweel.updateSettings({ discordRpc: next });
     const rpc = await window.moonweel.getDiscordStatus().catch(() => null);
@@ -619,9 +644,10 @@ export const OverlayView: React.FC = () => {
 
   const hotkeyLabel = hotkey === 'CommandOrControl+Shift+M' ? 'Ctrl+Shift+M' : hotkey;
 
-  const isPresetActive = (id: 'ultra-fps' | 'balanced' | 'sky-visual') => {
+  const isPresetActive = (id: 'turbo-fps' | 'ultra-fps' | 'balanced' | 'sky-visual') => {
     if (!tweaks) return false;
-    if (id === 'ultra-fps') return tweaks.renderDistance <= 8 && !tweaks.enableVsync && !tweaks.skyFog && tweaks.renderClouds === 'false';
+    if (id === 'turbo-fps') return tweaks.renderDistance <= 6 && tweaks.particles >= 2 && !tweaks.enableVsync && !tweaks.skyFog;
+    if (id === 'ultra-fps') return tweaks.renderDistance > 6 && tweaks.renderDistance <= 8 && !tweaks.enableVsync && !tweaks.skyFog && tweaks.renderClouds === 'false';
     if (id === 'balanced') return tweaks.renderDistance === 12 && tweaks.particles === 1 && tweaks.renderClouds === 'fast';
     return tweaks.renderDistance >= 16 && tweaks.particles === 0 && !tweaks.skyFog;
   };
@@ -934,6 +960,36 @@ export const OverlayView: React.FC = () => {
               </div>
             </div>
 
+            {/* Compact Festive Winter / New Year Mode Strip */}
+            <div className="flex items-center justify-between gap-2.5 rounded-xl bg-gradient-to-r from-sky-500/14 via-cyan-500/10 to-indigo-500/14 border border-sky-400/35 px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Snowflake className="w-4 h-4 text-sky-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-extrabold text-white leading-tight truncate">
+                    Yılbaşı Kış Atmosferi · Çift Katmanlı HD Gökyüzü
+                  </div>
+                  <div className="text-[10px] text-sky-200/80 truncate">
+                    PvP nişangahını engellemeyen yumuşak oyun içi kar yağışı &amp; hareketli yılbaşı gökyüzü
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <label className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-sky-100 cursor-pointer">
+                  <span>Kar Yağışı</span>
+                  <Switch compact checked={winterSnowInGame} onChange={handleToggleWinterSnow} />
+                </label>
+                <button
+                  type="button"
+                  disabled={applyingSkyId !== null}
+                  onClick={handleActivateNewYearMode}
+                  className="h-7 px-2.5 rounded-lg bg-sky-500/25 hover:bg-sky-500/35 border border-sky-300/50 text-[10.5px] font-extrabold text-white inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                >
+                  <Snowflake className="w-3 h-3" />
+                  Yılbaşı Modu
+                </button>
+              </div>
+            </div>
+
             {/* 3x2 Bespoke TikTok-Style Moonweel Sky Gallery */}
             {loadingSkies ? (
               <div className="h-[246px] rounded-xl bg-surface border border-borderSubtle flex items-center justify-center gap-2 text-[12px] text-slate-400">
@@ -1168,12 +1224,13 @@ export const OverlayView: React.FC = () => {
         {/* TAB 2: FPS & GRAFİK (Compact No-Scroll Layout) */}
         {tab === 'fps' && tweaks && (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-2">
               {(
                 [
-                  { id: 'ultra-fps', label: 'Ultra FPS (PvP)', sub: '8 chunk · V-Sync kapalı · sis kapalı', icon: <Zap className="w-3.5 h-3.5 text-accent" /> },
-                  { id: 'balanced', label: 'Dengeli SMP', sub: '12 chunk · hızlı bulutlar · akıcı oyun', icon: <Sparkles className="w-3.5 h-3.5 text-sky-400" /> },
-                  { id: 'sky-visual', label: 'Gökyüzü & Görsel', sub: '16 chunk · HD gökyüzü · sissiz ufuk', icon: <CloudSun className="w-3.5 h-3.5 text-amber-400" /> }
+                  { id: 'turbo-fps', label: 'Turbo 1000+ FPS', sub: '6 chunk · min parçacık · tam hız', icon: <Flame className="w-3.5 h-3.5 text-amber-400" /> },
+                  { id: 'ultra-fps', label: 'Ultra FPS (PvP)', sub: '8 chunk · V-Sync & sis kapalı', icon: <Zap className="w-3.5 h-3.5 text-accent" /> },
+                  { id: 'balanced', label: 'Dengeli SMP', sub: '12 chunk · hızlı bulutlar', icon: <Sparkles className="w-3.5 h-3.5 text-sky-400" /> },
+                  { id: 'sky-visual', label: 'Gökyüzü & Görsel', sub: '16 chunk · HD gökyüzü · sissiz', icon: <CloudSun className="w-3.5 h-3.5 text-amber-400" /> }
                 ] as const
               ).map((pr) => {
                 const active = isPresetActive(pr.id);

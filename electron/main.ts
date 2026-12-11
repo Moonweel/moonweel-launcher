@@ -562,6 +562,7 @@ function writeSocialBridgeFiles(force = false): void {
   const showTabBadge = config?.settings?.socialTabBadge !== false;
   const showSelfNametag = config?.settings?.socialSelfNametag !== false;
   const echoChat = config?.settings?.socialChatEcho !== false;
+  const winterSnow = config?.settings?.winterSnowInGame !== false;
   const inbox = socialMessages.slice(-25).map((m) => ({
     id: m.id,
     u: m.username,
@@ -573,6 +574,7 @@ function writeSocialBridgeFiles(force = false): void {
     showTabBadge,
     showSelfNametag,
     echoChat,
+    winterSnow,
     users: socialOnlineUsers,
     inbox
   });
@@ -592,6 +594,7 @@ function broadcastSocialUpdate(newCount = 0, notifyMain = false): void {
   const tabBadge = config?.settings?.socialTabBadge !== false;
   const selfNametag = config?.settings?.socialSelfNametag !== false;
   const chatEcho = config?.settings?.socialChatEcho !== false;
+  const winterSnow = config?.settings?.winterSnowInGame !== false;
   if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
     try {
       overlayWindow.webContents.send('social:update', {
@@ -602,6 +605,7 @@ function broadcastSocialUpdate(newCount = 0, notifyMain = false): void {
         tabBadge,
         selfNametag,
         chatEcho,
+        winterSnow,
         newCount
       });
     } catch {}
@@ -1573,6 +1577,13 @@ function registerIpc() {
       s.socialChatEcho = partial.socialChatEcho;
       socialChanged = true;
     }
+    if (typeof partial.winterTheme === 'boolean') {
+      s.winterTheme = partial.winterTheme;
+    }
+    if (typeof partial.winterSnowInGame === 'boolean' && s.winterSnowInGame !== partial.winterSnowInGame) {
+      s.winterSnowInGame = partial.winterSnowInGame;
+      socialChanged = true;
+    }
     saveConfigSoon(config, 150);
     if (hotkeyChanged) registerOverlayHotkey();
     if (socialChanged) {
@@ -1610,6 +1621,11 @@ function registerIpc() {
     checkForUpdates({ autoDownload: Boolean(autoDownload), silent: false })
   );
   ipcMain.handle('updater:download', () => downloadUpdate());
+  ipcMain.handle('updater:openFolder', () => {
+    const dir = path.join(getDataRoot(), 'updates');
+    fs.mkdirSync(dir, { recursive: true });
+    return shell.openPath(dir);
+  });
   ipcMain.handle('updater:install', () =>
     installDownloadedUpdate({
       relaunch: true,
@@ -2366,7 +2382,7 @@ function registerIpc() {
     const preset = GAME_TWEAK_PRESETS[presetId];
     if (!preset) return { ok: false, error: 'Geçersiz hazır ayar.' };
     const dir = ensureInstanceStructure(profileId);
-    if (presetId === 'ultra-fps') {
+    if (presetId === 'ultra-fps' || presetId === 'turbo-fps') {
       try { applyUltraFpsOptions(dir); } catch {}
     }
     return { ok: true, tweaks: updateGameTweaks(dir, preset) };
@@ -2496,7 +2512,8 @@ function registerIpc() {
       currentServer: socialCurrentServer,
       tabBadge: config?.settings?.socialTabBadge !== false,
       selfNametag: config?.settings?.socialSelfNametag !== false,
-      chatEcho: config?.settings?.socialChatEcho !== false
+      chatEcho: config?.settings?.socialChatEcho !== false,
+      winterSnow: config?.settings?.winterSnowInGame !== false
     };
   });
   ipcMain.handle('social:send', async (_ev, rawText: string) => {

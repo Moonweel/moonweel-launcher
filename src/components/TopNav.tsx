@@ -20,7 +20,8 @@ import {
   Loader2,
   BadgeCheck,
   OctagonX,
-  Terminal
+  Terminal,
+  Snowflake
 } from 'lucide-react';
 import {
   AccountType,
@@ -51,6 +52,9 @@ interface TopNavProps {
   rewardReadyDot: boolean;
   progress: LaunchProgress | null;
   updateState: UpdateState | null;
+  installingUpdate?: boolean;
+  winterTheme?: boolean;
+  onToggleWinterTheme?: () => void;
   modUpdateCount: number;
   running: RunningInstance[];
   profiles: Profile[];
@@ -87,6 +91,9 @@ export const TopNav: React.FC<TopNavProps> = ({
   rewardReadyDot,
   progress,
   updateState,
+  installingUpdate = false,
+  winterTheme = true,
+  onToggleWinterTheme,
   modUpdateCount,
   running,
   profiles,
@@ -333,12 +340,13 @@ export const TopNav: React.FC<TopNavProps> = ({
         {updateState?.phase === 'ready' && (
           <button
             type="button"
+            disabled={installingUpdate}
             onClick={onInstallUpdate}
-            className="mw-hover-lift mw-btn-sheen flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/60 text-emerald-300 text-[11px] font-bold"
-            title={`v${updateState.latestVersion} hazır — Yeniden başlat ve güncelle`}
+            className="mw-hover-lift mw-btn-sheen flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-400/65 text-emerald-200 text-[11px] font-bold disabled:opacity-70"
+            title={`v${updateState.latestVersion} hazır — Tek tıkla güncelle`}
           >
-            <RefreshCw className="w-3 h-3 shrink-0" />
-            <span>Güncelle</span>
+            {installingUpdate ? <Loader2 className="w-3 h-3 shrink-0 animate-spin" /> : <RefreshCw className="w-3 h-3 shrink-0" />}
+            <span>{installingUpdate ? 'Kuruluyor...' : `v${updateState.latestVersion} Güncelle`}</span>
           </button>
         )}
 
@@ -587,6 +595,21 @@ export const TopNav: React.FC<TopNavProps> = ({
             </div>
           )}
         </div>
+
+        {onToggleWinterTheme && (
+          <button
+            type="button"
+            onClick={onToggleWinterTheme}
+            title={winterTheme ? 'Yılbaşı Kış Havası Açık (kapatmak için tıkla)' : 'Yılbaşı Kış Havasını Aç'}
+            className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-colors ${
+              winterTheme
+                ? 'bg-sky-500/16 border-sky-400/50 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.25)]'
+                : 'bg-surface hover:bg-surfaceHover border-borderSubtle text-slate-400 hover:text-white'
+            }`}
+          >
+            <Snowflake className="w-4 h-4" />
+          </button>
+        )}
 
         {/* Settings Button */}
         <button

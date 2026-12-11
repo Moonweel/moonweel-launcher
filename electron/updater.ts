@@ -463,8 +463,8 @@ export function startUpdateScheduler(shouldAutoDownload: () => boolean) {
   if (pollTimer) clearInterval(pollTimer);
   setTimeout(() => {
     checkForUpdates({ autoDownload: shouldAutoDownload(), silent: true }).catch(() => {});
-  }, 4500);
+  }, 2500);
   pollTimer = setInterval(() => {
     checkForUpdates({ autoDownload: shouldAutoDownload(), silent: true }).catch(() => {});
-  }, 10 * 60 * 1000);
+  }, 5 * 60 * 1000);
 }

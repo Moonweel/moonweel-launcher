@@ -32,7 +32,7 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-1.0.6.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-1.0.7.jar';
 
 function supportsLiveBridge(mcVersion: string): boolean {
   const parts = mcVersion.split('.').map((x) => parseInt(x, 10) || 0);
@@ -445,6 +445,10 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
       mc = mc.replace(/^leavesCullingAmount\s*=.*$/m, 'leavesCullingAmount = 1');
       mc = mc.replace(/^endGatewayCulling\s*=.*$/m, 'endGatewayCulling = true');
       mc = mc.replace(/^includeMangroveRoots\s*=.*$/m, 'includeMangroveRoots = true');
+      mc = mc.replace(/^useCustomItemFrameRenderer\s*=.*$/m, 'useCustomItemFrameRenderer = true');
+      mc = mc.replace(/^itemFrameMapCulling\s*=.*$/m, 'itemFrameMapCulling = true');
+      mc = mc.replace(/^paintingCulling\s*=.*$/m, 'paintingCulling = true');
+      mc = mc.replace(/^useBlockStateCulling\s*=.*$/m, 'useBlockStateCulling = true');
       fs.writeFileSync(mcPath, mc, 'utf8');
     }
   } catch {}
@@ -455,6 +459,8 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
       const ec = JSON.parse(fs.readFileSync(ecPath, 'utf8').replace(/^\uFEFF/, ''));
       ec.tracingDistance = 64;
       ec.sleepDelay = 5;
+      ec.tickCulling = true;
+      ec.skipBlockEntityCulling = false;
       fs.writeFileSync(ecPath, JSON.stringify(ec, null, 2) + '\n', 'utf8');
     }
   } catch {}
@@ -472,6 +478,11 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
       se.render_settings.fog_settings.atmospheric.start_percent = 300;
       se.render_settings.fog_settings.atmospheric.affect_cloud_fog = false;
       se.render_settings.fog_settings.atmospheric.cloud_fog_percent = 0;
+      se.particle_settings = se.particle_settings || {};
+      se.particle_settings.rain_splash = false;
+      se.particle_settings.bubble = false;
+      se.particle_settings.water_drip = false;
+      se.particle_settings.smoke = false;
       fs.writeFileSync(sePath, JSON.stringify(se, null, 2) + '\n', 'utf8');
     }
   } catch {}
@@ -487,6 +498,8 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
       ifc.fast_text_lookup = true;
       ifc.avoid_redundant_framebuffer_switching = true;
       ifc.experimental_sign_text_buffering = true;
+      ifc.hud_batching = true;
+      ifc.map_atlas_generation = true;
       fs.writeFileSync(ifPath, JSON.stringify(ifc, null, 2) + '\n', 'utf8');
     }
   } catch {}
@@ -506,6 +519,11 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
       so.advanced.enable_memory_tracing = false;
       so.advanced.use_advanced_staging_buffers = true;
       so.advanced.cpu_render_ahead_limit = 3;
+      so.quality = so.quality || {};
+      so.quality.leaves_quality = 'FAST';
+      so.quality.weather_quality = 'FAST';
+      so.quality.enable_vignette = false;
+      so.quality.chunk_fade_in_duration = 0;
       fs.writeFileSync(soPath, JSON.stringify(so, null, 2) + '\n', 'utf8');
     }
   } catch {}
@@ -1401,6 +1419,17 @@ export async function launchProfile(
     }
     ensureWindowsHighPerfGpu(javaInfo.path);
     migrateLegacyThreadTweak(instanceDir, (l) => pushLog(cb, profileId, l));
+    if (cfg.settings.fpsPreset === 'ultra') {
+      try {
+        const boostMarker = path.join(instanceDir, 'config', '.mw-fps-boost-v2');
+        if (!fs.existsSync(boostMarker)) {
+          applyUltraFpsModConfigs(instanceDir);
+          fs.mkdirSync(path.join(instanceDir, 'config'), { recursive: true });
+          fs.writeFileSync(boostMarker, new Date().toISOString() + '\n', 'utf8');
+          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru (Sodium/ImmediatelyFast/Culling v2) uygulandı.');
+        }
+      } catch {}
+    }
     const refreshedSky = await syncActiveSkyPackIfOutdated(instanceDir, APP_VERSION).catch(() => null);
     if (refreshedSky) {
       pushLog(cb, profileId, `[Moonweel] Gökyüzü paketi güncel sürüme yenilendi: ${refreshedSky}`);

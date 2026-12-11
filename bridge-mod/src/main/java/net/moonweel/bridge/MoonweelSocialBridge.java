@@ -58,7 +58,12 @@ public final class MoonweelSocialBridge {
     private static volatile boolean showTabBadge = true;
     private static volatile boolean showSelfNametag = true;
     private static volatile boolean echoChat = true;
+    private static volatile boolean winterSnow = true;
     private static volatile String currentServerLabel = "";
+
+    public static boolean isWinterSnowEnabled() {
+        return winterSnow;
+    }
 
     private static boolean inboxSeeded = false;
     private static long lastShownChatId = 0L;
@@ -116,6 +121,10 @@ public final class MoonweelSocialBridge {
             Object echoObj = root.get("echoChat");
             if (echoObj instanceof Boolean b) {
                 echoChat = b;
+            }
+            Object snowObj = root.get("winterSnow");
+            if (snowObj instanceof Boolean b) {
+                winterSnow = b;
             }
 
             Object rawUsers = root.get("users");

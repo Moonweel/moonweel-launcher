@@ -33,6 +33,7 @@ import { SettingsSection, SettingsView } from './components/SettingsView';
 import { CreateProfileModal } from './components/CreateProfileModal';
 import { CheatBlockedModal } from './components/CheatBlockedModal';
 import { SplashIntro } from './components/SplashIntro';
+import { WinterSnowBackdrop } from './components/WinterSnowBackdrop';
 
 const DEMO_PREVIEW_ITEMS: ContentItem[] = [
   { id: 'd1', folder: 'mods', type: 'mod', filename: 'sodium-fabric-0.6.13+mc1.21.11.jar', displayName: 'Sodium', modId: 'sodium', version: '0.6.13+mc1.21.11', author: 'jellysquid3', iconDataUrl: null, size: 1240000, mtimeMs: 1, enabled: true, blocked: false, blockedReason: null },
@@ -49,7 +50,7 @@ const DEMO_PREVIEW_ITEMS: ContentItem[] = [
 
 export default function App() {
   const [config, setConfig] = useState<LauncherConfig | null>(null);
-  const [appVersion, setAppVersion] = useState('2.5.15');
+  const [appVersion, setAppVersion] = useState('2.5.16');
   const [showSplash, setShowSplash] = useState(true);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const lastLaunchConnectRef = useRef(false);
@@ -59,6 +60,7 @@ export default function App() {
   const gameIdleRef = useRef(false);
   const [osVersion, setOsVersion] = useState('Windows');
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
   const [modUpdateCount, setModUpdateCount] = useState(0);
   const [dataRoot, setDataRoot] = useState('');
   const [hwidShort, setHwidShort] = useState('');
@@ -167,7 +169,7 @@ export default function App() {
       }
       setDemoMode(isDemo);
       setConfig(cfg);
-      setAppVersion(data.appVersion || '2.5.15');
+      setAppVersion(data.appVersion || '2.5.16');
       if (data.justUpdated?.to) {
         const fromTxt = data.justUpdated.from ? `v${data.justUpdated.from} → ` : '';
         notify('success', `Moonweel Launcher güncellendi! (${fromTxt}v${data.justUpdated.to})`);
@@ -576,9 +578,14 @@ export default function App() {
   };
 
   const handleInstallUpdate = async () => {
-    notify('info', 'Güncelleyici başlatılıyor, lütfen bekle...');
+    if (installingUpdate) return;
+    setInstallingUpdate(true);
+    notify('info', 'Güncelleme başlatılıyor — 15–30 sn içinde launcher otomatik açılacak...');
     const r = await window.moonweel.installUpdate();
-    if (!r?.ok) notify('error', r?.error || 'Güncelleme başlatılamadı.');
+    if (!r?.ok) {
+      setInstallingUpdate(false);
+      notify('error', r?.error || 'Güncelleme başlatılamadı.');
+    }
   };
 
   const handleInstallRecommendedSingle = async (slug: string) => {
@@ -704,6 +711,9 @@ export default function App() {
         rewardReadyDot={rewardReadyDot}
         progress={progress}
         updateState={updateState}
+        installingUpdate={installingUpdate}
+        winterTheme={config.settings.winterTheme !== false}
+        onToggleWinterTheme={() => handleUpdateSettings({ winterTheme: config.settings.winterTheme === false })}
         modUpdateCount={modUpdateCount}
         running={running}
         profiles={config.profiles}
@@ -748,11 +758,12 @@ export default function App() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              disabled={installingUpdate}
               onClick={handleInstallUpdate}
-              className="mw-btn-sheen mw-hover-lift h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#04130b] font-extrabold text-[11.5px] inline-flex items-center gap-1.5"
+              className="mw-btn-sheen mw-hover-lift h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#04130b] font-extrabold text-[11.5px] inline-flex items-center gap-1.5 disabled:opacity-65"
             >
-              <RefreshCw className="w-3 h-3" />
-              Şimdi Güncelle
+              <RefreshCw className={`w-3 h-3 ${installingUpdate ? 'animate-spin' : ''}`} />
+              {installingUpdate ? 'Başlatılıyor...' : 'Şimdi Güncelle'}
             </button>
             <button
               type="button"
@@ -766,7 +777,9 @@ export default function App() {
         </div>
       )}
 
-      <main className="flex-1 min-h-0 min-w-0 mw-canvas-bg overflow-hidden">
+      {!showSplash && config.settings.winterTheme !== false && <WinterSnowBackdrop />}
+
+      <main className="relative z-10 flex-1 min-h-0 min-w-0 mw-canvas-bg overflow-hidden">
         <div key={page} className="mw-page-enter">
           {page === 'instance' && (
             <InstanceView
@@ -904,6 +917,7 @@ export default function App() {
               dataRoot={dataRoot}
               hwidShort={hwidShort}
               updateState={updateState}
+              installingUpdate={installingUpdate}
               installingPack={installingPack}
               onUpdateSettings={handleUpdateSettings}
               onSetAccount={handleSetAccount}

@@ -732,6 +732,25 @@ input[type='range'].mw-slider::-webkit-slider-thumb:hover {
   100% { background-position: 200% 50%; }
 }
 
+@keyframes mwWinterFall {
+  0% {
+    transform: translate3d(0, -12px, 0);
+  }
+  50% {
+    transform: translate3d(var(--mw-snow-x, 16px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 105vh, 0);
+  }
+}
+
+.mw-winter-flake {
+  animation-name: mwWinterFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
 .mw-intro-beam {
   background: linear-gradient(90deg, transparent 0%, rgb(var(--mw-accent) / 0.22) 50%, transparent 100%);
   animation: mwIntroBeam 1.55s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;

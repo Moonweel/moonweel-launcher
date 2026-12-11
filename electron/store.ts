@@ -35,7 +35,7 @@ export const JVM_PRESETS: Record<Exclude<FpsPreset, 'custom'>, string> = {
   balanced:
     '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=60 -XX:+DisableExplicitGC',
   ultra:
-    '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=50 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=50 -XX:G1HeapRegionSize=16M -XX:G1ReservePercent=15 -XX:G1HeapWastePercent=5 -XX:InitiatingHeapOccupancyPercent=35 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:+PerfDisableSharedMem',
+    '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=35 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=50 -XX:G1HeapRegionSize=16M -XX:G1ReservePercent=15 -XX:G1HeapWastePercent=5 -XX:InitiatingHeapOccupancyPercent=35 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:+PerfDisableSharedMem -XX:+UseStringDeduplication',
   zgc:
     '-XX:+UseZGC -XX:+ZGenerational -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem'
 };
@@ -87,6 +87,8 @@ export interface LauncherSettings {
   socialTabBadge: boolean;
   socialSelfNametag: boolean;
   socialChatEcho: boolean;
+  winterTheme: boolean;
+  winterSnowInGame: boolean;
 }
 
 export interface LauncherConfig {
@@ -214,7 +216,9 @@ function defaultConfig(): LauncherConfig {
       musicLyricsOffsetMs: 0,
       socialTabBadge: true,
       socialSelfNametag: true,
-      socialChatEcho: true
+      socialChatEcho: true,
+      winterTheme: true,
+      winterSnowInGame: true
     },
     profiles: [defaultProfile()]
   };

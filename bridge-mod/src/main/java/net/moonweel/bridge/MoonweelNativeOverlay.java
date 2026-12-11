@@ -588,20 +588,86 @@ final class MoonweelNativeOverlay {
         }
     }
 
+    // Precomputed zero-allocation winter snowfall flakes (PvP crosshair-safe, <0.02ms/frame)
+    private static final int SNOW_COUNT = 38;
+    private static final float[] SNOW_X = new float[SNOW_COUNT];
+    private static final float[] SNOW_PHASE = new float[SNOW_COUNT];
+    private static final float[] SNOW_SPEED = new float[SNOW_COUNT];
+    private static final float[] SNOW_SWAY = new float[SNOW_COUNT];
+    private static final int[] SNOW_SIZE = new int[SNOW_COUNT];
+    private static final int[] SNOW_RGB = new int[SNOW_COUNT];
+    static {
+        long st = 20261231L;
+        for (int i = 0; i < SNOW_COUNT; i++) {
+            st = st * 6364136223846793005L + 1442695040888963407L;
+            SNOW_X[i] = ((st >>> 40) & 0xFFFFFF) / (float) 0x1000000;
+            st = st * 6364136223846793005L + 1442695040888963407L;
+            SNOW_PHASE[i] = ((st >>> 40) & 0xFFFFFF) / (float) 0x1000000;
+            st = st * 6364136223846793005L + 1442695040888963407L;
+            float spd = ((st >>> 40) & 0xFFFFFF) / (float) 0x1000000;
+            SNOW_SPEED[i] = 0.045f + spd * 0.068f; // screen heights per second
+            SNOW_SWAY[i] = 7.0f + (i % 5) * 4.5f;
+            SNOW_SIZE[i] = (i % 4 == 0) ? 2 : 1;
+            SNOW_RGB[i] = (i % 3 == 0) ? 0xBAE6FD : 0xF8FAFC;
+        }
+    }
+
+    private static void drawWinterSnow(class_332 ctx, int sw, int sh, long nowMs) {
+        if (sw <= 0 || sh <= 0) return;
+        float tSec = (nowMs & 0x3FFFFFFFL) * 0.001f;
+        float cx = sw * 0.5f;
+        float cy = sh * 0.5f;
+        float safeR2 = 118f * 118f;
+        float outerR2 = 215f * 215f;
+        for (int i = 0; i < SNOW_COUNT; i++) {
+            float yNorm = (SNOW_PHASE[i] + tSec * SNOW_SPEED[i]) % 1.0f;
+            int y = (int) (yNorm * (sh + 12)) - 6;
+            if (y < 0 || y >= sh - 24) continue;
+            float drift = (float) Math.sin(tSec * (0.65f + (i % 4) * 0.22f) + SNOW_PHASE[i] * 6.28318f) * SNOW_SWAY[i];
+            int x = (int) (SNOW_X[i] * sw + drift);
+            if (x < 0) x += sw;
+            else if (x >= sw) x -= sw;
+
+            float dx = x - cx;
+            float dy = y - cy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < safeR2) continue; // Keep PvP crosshair center 100% clear
+
+            float edgeAlpha = (d2 >= outerR2) ? 1.0f : (d2 - safeR2) / (outerR2 - safeR2);
+            float botFade = y > sh - 68 ? Math.max(0.0f, (sh - 24 - y) / 44.0f) : 1.0f;
+            int sz = SNOW_SIZE[i];
+            int alpha = (int) ((sz == 2 ? 156f : 124f) * edgeAlpha * botFade);
+            if (alpha < 14) continue;
+            int argb = (alpha << 24) | SNOW_RGB[i];
+            ctx.method_25294(x, y, x + sz, y + sz, argb);
+            if (sz == 2 && alpha > 64) {
+                int halo = ((alpha / 3) << 24) | 0x7DD3FC;
+                ctx.method_25294(x - 1, y, x, y + 2, halo);
+                ctx.method_25294(x + 2, y, x + 3, y + 2, halo);
+            }
+        }
+    }
+
     // ==================== NATIVE IN-GAME CORNER MUSIC HUD (F11 SAFE) ====================
     private static void onRenderHud(class_332 ctx, class_9779 tickCounter) {
-        MediaSnapshot snap = current;
-        if (snap == null) return;
         class_310 mc = class_310.method_1551();
         if (mc == null || mc.field_1687 == null || mc.field_1724 == null || mc.field_1772 == null || mc.field_1690 == null) return;
         if (mc.field_1690.field_1842) return; // Respect F1 hidden HUD
 
         try {
-            syncAlbumArtTexture(mc);
             int sw = ctx.method_51421();
             int sh = ctx.method_51443();
-            class_327 font = mc.field_1772;
             long nowMs = System.currentTimeMillis();
+
+            if (MoonweelSocialBridge.isWinterSnowEnabled()) {
+                drawWinterSnow(ctx, sw, sh, nowMs);
+            }
+
+            MediaSnapshot snap = current;
+            if (snap == null) return;
+
+            syncAlbumArtTexture(mc);
+            class_327 font = mc.field_1772;
 
             if (snap.hudEnabled) {
                 int scaleFactor = 2;

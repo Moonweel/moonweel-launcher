@@ -101,6 +101,8 @@ export interface LauncherSettings {
   socialTabBadge?: boolean;
   socialSelfNametag?: boolean;
   socialChatEcho?: boolean;
+  winterTheme?: boolean;
+  winterSnowInGame?: boolean;
 }
 
 export interface LauncherChatMessage {
@@ -119,6 +121,7 @@ export interface SocialStateSnapshot {
   tabBadge?: boolean;
   selfNametag?: boolean;
   chatEcho?: boolean;
+  winterSnow?: boolean;
   newCount?: number;
 }
 

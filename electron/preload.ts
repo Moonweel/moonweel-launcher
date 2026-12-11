@@ -70,6 +70,7 @@ const api = {
   checkForUpdates: (autoDownload = false) => ipcRenderer.invoke('updater:check', autoDownload),
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
+  openUpdatesFolder: () => ipcRenderer.invoke('updater:openFolder'),
 
   // Skins
   listSkins: () => ipcRenderer.invoke('skins:list'),
@@ -115,7 +116,7 @@ const api = {
   getGameTweaks: (profileId: string) => ipcRenderer.invoke('tweaks:get', profileId),
   updateGameTweaks: (profileId: string, partial: Record<string, unknown>) =>
     ipcRenderer.invoke('tweaks:update', profileId, partial),
-  applyGameTweakPreset: (profileId: string, presetId: 'ultra-fps' | 'balanced' | 'sky-visual') =>
+  applyGameTweakPreset: (profileId: string, presetId: 'turbo-fps' | 'ultra-fps' | 'balanced' | 'sky-visual') =>
     ipcRenderer.invoke('tweaks:preset', profileId, presetId),
   getSkyCatalog: (profileId?: string, force = false) =>
     ipcRenderer.invoke('tweaks:skyCatalog', profileId, force),

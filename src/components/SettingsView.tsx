@@ -48,6 +48,7 @@ interface SettingsViewProps {
   dataRoot: string;
   hwidShort: string;
   updateState: UpdateState | null;
+  installingUpdate?: boolean;
   installingPack: boolean;
   onUpdateSettings: (partial: Partial<LauncherSettings>) => void;
   onSetAccount: (username: string) => Promise<boolean>;
@@ -104,6 +105,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   dataRoot,
   hwidShort,
   updateState,
+  installingUpdate = false,
   installingPack,
   onUpdateSettings,
   onSetAccount,
@@ -1067,11 +1069,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="flex items-center gap-2 shrink-0">
                     {updateState?.phase === 'ready' ? (
                       <button
+                        disabled={installingUpdate}
                         onClick={onInstallUpdate}
-                        className="h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#05140c] text-[12.5px] font-bold flex items-center gap-1.5"
+                        className="h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#05140c] text-[12.5px] font-bold flex items-center gap-1.5 disabled:opacity-65"
                       >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        Yeniden Başlat ve Güncelle
+                        {installingUpdate ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                        {installingUpdate ? 'Güncelleyici Başlatılıyor...' : 'Tek Tıkla Güncelle'}
                       </button>
                     ) : updateState?.phase === 'available' ? (
                       <button
@@ -1121,13 +1124,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <Switch checked={settings.autoUpdate} onChange={(v) => onUpdateSettings({ autoUpdate: v })} />
                 </div>
 
-                <button
-                  onClick={() => window.moonweel.openExternal('https://moonweel.net/launcher/')}
-                  className="text-[12px] text-accent hover:underline inline-flex items-center gap-1"
-                >
-                  İndirme sayfasını tarayıcıda aç
-                  <ExternalLink className="w-3 h-3" />
-                </button>
+                <div className="flex flex-wrap items-center gap-4">
+                  <button
+                    onClick={() => window.moonweel.openExternal('https://moonweel.net/launcher/')}
+                    className="text-[12px] text-accent hover:underline inline-flex items-center gap-1"
+                  >
+                    İndirme sayfasını tarayıcıda aç
+                    <ExternalLink className="w-3 h-3" />
+                  </button>
+                  {(updateState?.phase === 'error' || updateState?.phase === 'ready') && (
+                    <button
+                      onClick={() => window.moonweel.openUpdatesFolder?.()}
+                      className="text-[12px] text-slate-400 hover:text-white hover:underline inline-flex items-center gap-1"
+                    >
+                      Güncelleme klasörünü aç
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}

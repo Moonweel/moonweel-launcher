@@ -4,7 +4,7 @@ import path from 'node:path';
 
 export type CloudMode = 'false' | 'fast' | 'true';
 export type ClientWeather = 'CLEAR' | 'RAIN' | 'THUNDER';
-export type TweakPresetId = 'ultra-fps' | 'balanced' | 'sky-visual';
+export type TweakPresetId = 'turbo-fps' | 'ultra-fps' | 'balanced' | 'sky-visual';
 
 export const SKY_BASE_URL = 'https://moonweel.net/launcher/skies/';
 const SKY_CATALOG_URL = `${SKY_BASE_URL}catalog.json`;
@@ -113,6 +113,27 @@ const DEFAULTS: GameTweaks = {
 };
 
 export const GAME_TWEAK_PRESETS: Record<TweakPresetId, Partial<GameTweaks>> = {
+  'turbo-fps': {
+    renderDistance: 6,
+    simulationDistance: 5,
+    maxFps: 260,
+    enableVsync: false,
+    entityShadows: false,
+    renderClouds: 'false',
+    particles: 2,
+    biomeBlendRadius: 0,
+    mipmapLevels: 0,
+    sky: true,
+    sun: true,
+    moon: true,
+    stars: true,
+    rainSnow: false,
+    skyColors: true,
+    skyFog: false,
+    cloudFog: false,
+    animations: true,
+    showFps: true
+  },
   'ultra-fps': {
     renderDistance: 8,
     simulationDistance: 5,

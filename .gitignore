@@ -4,7 +4,7 @@ dist-electron/
 release/
 build/*
 !build/installer.nsh
-!build/moonweel-bridge-1.0.6.jar
+!build/moonweel-bridge-1.0.7.jar
 electron/.signing-secret
 electron/signingKey.ts
 *.log
