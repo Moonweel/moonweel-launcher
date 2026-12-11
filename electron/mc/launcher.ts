@@ -32,7 +32,7 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-1.0.7.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-2.0.0.jar';
 
 function supportsLiveBridge(mcVersion: string): boolean {
   const parts = mcVersion.split('.').map((x) => parseInt(x, 10) || 0);
@@ -1430,12 +1430,36 @@ export async function launchProfile(
         }
       } catch {}
     }
-    const refreshedSky = await syncActiveSkyPackIfOutdated(instanceDir, APP_VERSION).catch(() => null);
+    // Fast non-blocking sky check (capped at 450 ms so clicking Play spawns Minecraft near-instantly)
+    const refreshedSky = await Promise.race([
+      syncActiveSkyPackIfOutdated(instanceDir, APP_VERSION).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 450))
+    ]);
     if (refreshedSky) {
       pushLog(cb, profileId, `[Moonweel] Gökyüzü paketi güncel sürüme yenilendi: ${refreshedSky}`);
     }
     ensureMoonweelBridgeMod(instanceDir, profile, (l) => pushLog(cb, profileId, l));
-    if ((cfg.settings.overlayHotkey || 'F9') !== 'off') {
+    const hasNativeClient = (profile.loader === 'fabric' || profile.loader === 'quilt') && supportsLiveBridge(profile.mcVersion);
+    if (hasNativeClient) {
+      // One-time v3.0 migration: release legacy Cubes Without Borders forced borderless override so F11 uses TRUE Exclusive Fullscreen (higher real FPS).
+      try {
+        const f11Marker = path.join(instanceDir, 'config', '.mw-true-f11-v3');
+        if (!fs.existsSync(f11Marker)) {
+          const cwbPath = path.join(instanceDir, 'config', 'cwb.json');
+          if (fs.existsSync(cwbPath)) {
+            const cwb = JSON.parse(fs.readFileSync(cwbPath, 'utf8') || '{}');
+            if (cwb.fullscreenMode === 'BORDERLESS' || cwb.preferredFullscreenMode === 'BORDERLESS') {
+              cwb.fullscreenMode = 'OFF';
+              cwb.preferredFullscreenMode = 'OFF';
+              fs.writeFileSync(cwbPath, JSON.stringify(cwb, null, 2) + '\n', 'utf8');
+              pushLog(cb, profileId, '[Moonweel] v3.0 Gerçek F11 Tam Ekran modu aktif edildi (yüksek FPS · Sağ Shift / F9 oyun içi native menü).');
+            }
+          }
+          fs.mkdirSync(path.join(instanceDir, 'config'), { recursive: true });
+          fs.writeFileSync(f11Marker, new Date().toISOString() + '\n', 'utf8');
+        }
+      } catch {}
+    } else if ((cfg.settings.overlayHotkey || 'F9') !== 'off') {
       emit('Tam ekran F9 uyumu kontrol ediliyor...', 93, profile.loader);
       await ensureBorderlessOverlaySupport(instanceDir, profile, Boolean(cfg.settings.fullscreen), blacklist, (l) =>
         pushLog(cb, profileId, l)

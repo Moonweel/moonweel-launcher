@@ -2,23 +2,23 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Default Theme: Moonweel Sapphire */
+/* Default Theme: Moonweel v3.0 Obsidian Sapphire */
 :root,
 html[data-theme='sapphire'] {
   color-scheme: dark;
-  --mw-rail: 8 13 24;
-  --mw-canvas: 12 19 34;
-  --mw-panel: 10 16 30;
-  --mw-surface: 18 28 49;
-  --mw-surface-hover: 25 38 66;
-  --mw-surface-active: 33 49 84;
-  --mw-input: 9 15 29;
-  --mw-border: 30 45 74;
-  --mw-text: #eaf1fb;
-  --mw-scroll: #223354;
-  --mw-scroll-hover: #334c7d;
-  --mw-glow-a: rgba(37, 99, 235, 0.22);
-  --mw-glow-b: rgba(56, 189, 248, 0.12);
+  --mw-rail: 6 9 16;
+  --mw-canvas: 8 11 19;
+  --mw-panel: 10 14 23;
+  --mw-surface: 14 19 31;
+  --mw-surface-hover: 20 27 43;
+  --mw-surface-active: 26 36 58;
+  --mw-input: 7 10 18;
+  --mw-border: 27 36 54;
+  --mw-text: #eef3fb;
+  --mw-scroll: #1d283d;
+  --mw-scroll-hover: #2d3f60;
+  --mw-glow-a: rgba(37, 99, 235, 0.14);
+  --mw-glow-b: rgba(56, 189, 248, 0.08);
 }
 
 /* Classic Carbon Dark */

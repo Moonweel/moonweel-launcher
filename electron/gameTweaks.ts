@@ -346,6 +346,28 @@ export function hasNativeBridgeOverlay(instanceDir: string, expectedPid?: number
   }
 }
 
+export function hasNativeClientMenu(instanceDir: string, expectedPid?: number): boolean {
+  const alivePath = path.join(instanceDir, 'config', 'moonweel-bridge-alive.json');
+  if (fs.existsSync(alivePath)) {
+    try {
+      const data = JSON.parse(fs.readFileSync(alivePath, 'utf8'));
+      const ts = Number(data?.ts || 0);
+      const pid = Number(data?.pid || 0);
+      const fresh = ts > 0 && Math.abs(Date.now() - ts) <= 12000;
+      const pidOk = !expectedPid || !pid || pid === expectedPid;
+      if (fresh && pidOk) {
+        return data?.nativeClientMenu === true;
+      }
+    } catch {}
+  }
+  try {
+    const modsDir = path.join(instanceDir, 'mods');
+    return fs.readdirSync(modsDir).some((f) => /^moonweel-bridge-[2-9]\.\d+\.\d+\.jar$/i.test(f));
+  } catch {
+    return false;
+  }
+}
+
 /** Silently update the single currently-active Moonweel sky zip before MC launches if catalog SHA-256 changed. */
 export async function syncActiveSkyPackIfOutdated(instanceDir: string, appVersion: string): Promise<string | null> {
   try {
@@ -358,7 +380,7 @@ export async function syncActiveSkyPackIfOutdated(instanceDir: string, appVersio
     const filename = activeEntry.replace(/^file\//i, '').trim();
     if (!SKY_FILENAME_RE.test(filename)) return null;
     const dstPath = path.join(instanceDir, 'resourcepacks', filename);
-    const catalog = await fetchSkyCatalog(appVersion, true);
+    const catalog = await fetchSkyCatalog(appVersion, false);
     const entry = catalog.find((s) => s.filename === filename);
     if (!entry) return null;
     if (fs.existsSync(dstPath) && sha256File(dstPath) === entry.sha256) return null;

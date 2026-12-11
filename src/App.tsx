@@ -21,8 +21,8 @@ import {
   UpdateState,
   loaderLabel
 } from './types';
-import { TopNav } from './components/TopNav';
-import { LaunchDock } from './components/LaunchDock';
+import { NavRail } from './components/NavRail';
+import { WindowStrip } from './components/WindowStrip';
 import { InstanceView } from './components/InstanceView';
 import { HomeView } from './components/HomeView';
 import { DiscoverView } from './components/DiscoverView';
@@ -50,7 +50,7 @@ const DEMO_PREVIEW_ITEMS: ContentItem[] = [
 
 export default function App() {
   const [config, setConfig] = useState<LauncherConfig | null>(null);
-  const [appVersion, setAppVersion] = useState('2.5.16');
+  const [appVersion, setAppVersion] = useState('3.0.0');
   const [showSplash, setShowSplash] = useState(true);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const lastLaunchConnectRef = useRef(false);
@@ -168,8 +168,9 @@ export default function App() {
         cfg.profiles[0].lastPlayed = Date.now() - 4 * 60 * 1000;
       }
       setDemoMode(isDemo);
+      if (isDemo) setShowSplash(false);
       setConfig(cfg);
-      setAppVersion(data.appVersion || '2.5.16');
+      setAppVersion(data.appVersion || '3.0.0');
       if (data.justUpdated?.to) {
         const fromTxt = data.justUpdated.from ? `v${data.justUpdated.from} → ` : '';
         notify('success', `Moonweel Launcher güncellendi! (${fromTxt}v${data.justUpdated.to})`);
@@ -690,14 +691,14 @@ export default function App() {
 
   const officialId = (config.profiles.find((p) => p.isOfficial) || config.profiles[0]).id;
   const currentSkin = skins.find((s) => s.id === activeSkinId) || skins[0] || null;
-  const activeModCount = items.filter((i) => i.type === 'mod' && i.enabled).length;
 
   return (
-    <div className="relative h-screen w-screen flex flex-col bg-canvas text-[#eaf1fb] overflow-hidden border border-borderSubtle/70">
+    <div className="relative h-screen w-screen flex flex-row bg-canvas text-[#eef3fb] overflow-hidden border border-borderSubtle/70">
       {splashNode}
-      <TopNav
+
+      {/* Left Slim Flagship Icon Rail (64px) */}
+      <NavRail
         page={page}
-        appVersion={appVersion}
         language={config.settings.language || 'tr'}
         activeUsername={config.activeUsername}
         activeAccountType={config.activeAccountType || 'offline'}
@@ -707,18 +708,16 @@ export default function App() {
         microsoftAccounts={config.microsoftAccounts || []}
         msConfigured={msConfigured}
         msLoggingIn={msLoggingIn}
-        serverStatus={serverStatus}
         rewardReadyDot={rewardReadyDot}
-        progress={progress}
-        updateState={updateState}
-        installingUpdate={installingUpdate}
-        winterTheme={config.settings.winterTheme !== false}
-        onToggleWinterTheme={() => handleUpdateSettings({ winterTheme: config.settings.winterTheme === false })}
         modUpdateCount={modUpdateCount}
+        winterTheme={config.settings.winterTheme !== false}
         running={running}
-        profiles={config.profiles}
-        isMaximized={isMaximized}
+        isLaunching={isLaunching}
+        onToggleWinterTheme={() => handleUpdateSettings({ winterTheme: config.settings.winterTheme === false })}
         onNavigate={navigate}
+        onQuickPlay={() => handleLaunch(activeProfile.id, true)}
+        onQuickStop={() => handleStop(running[0]?.profileId || activeProfile.id)}
+        onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
         onSetAccount={handleSetAccount}
         onRemoveAccount={handleRemoveAccount}
         onMsLogin={handleMsLogin}
@@ -729,240 +728,222 @@ export default function App() {
           setSettingsSection('account');
           navigate('settings');
         }}
-        onCopyIp={() => handleCopyText('moonweel.net', 'moonweel.net kopyalandı!')}
-        onDownloadUpdate={handleDownloadUpdate}
-        onInstallUpdate={handleInstallUpdate}
-        onUpdateMods={() => {
-          navigate('instance');
-          setInstanceTab('content');
-          handleUpdateAll();
-        }}
-        onOpenLogs={(pid) => {
-          handleSelectProfile(pid);
-          setInstanceTab('logs');
-        }}
-        onStopProfile={handleStop}
       />
 
-      {updateState?.phase === 'ready' && !updateBannerDismissed && (
-        <div className="mw-hero-keep-dark mw-banner-in shrink-0 bg-[#06281b] border-b border-emerald-400/50 px-4 py-1.5 flex items-center justify-between gap-3 text-[12px] z-40">
-          <div className="flex items-center gap-2 min-w-0 text-emerald-100 mw-keep-white">
-            <RefreshCw className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-            <span className="font-bold text-white shrink-0">Yeni sürüm v{updateState.latestVersion} indirildi ve hazır!</span>
-            <span className="text-emerald-200/85 truncate hidden md:inline">
-              {running.length > 0
-                ? 'Yeni özellikleri uygulamak için önce Minecraft’ı kapatıp güncelle.'
-                : 'Yeni animasyonlar, özellikler ve iyileştirmeler için tek tıkla yenile.'}
-            </span>
+      {/* Right Full-Bleed Main Column */}
+      <div className="relative flex-1 min-w-0 h-full flex flex-col overflow-hidden mw-canvas-bg">
+        <WindowStrip
+          appVersion={appVersion}
+          serverStatus={serverStatus}
+          updateState={updateState}
+          installingUpdate={installingUpdate}
+          isMaximized={isMaximized}
+          onCopyIp={() => handleCopyText('moonweel.net', 'moonweel.net kopyalandı!')}
+          onDownloadUpdate={handleDownloadUpdate}
+          onInstallUpdate={handleInstallUpdate}
+        />
+
+        {updateState?.phase === 'ready' && !updateBannerDismissed && (
+          <div className="mw-hero-keep-dark mw-banner-in shrink-0 mx-5 mb-1 rounded-xl bg-emerald-950/75 border border-emerald-400/35 px-3.5 py-1.5 flex items-center justify-between gap-3 text-[12px] z-30">
+            <div className="flex items-center gap-2 min-w-0 text-emerald-100 mw-keep-white">
+              <RefreshCw className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span className="font-bold text-white shrink-0">Yeni sürüm v{updateState.latestVersion} hazır!</span>
+              <span className="text-emerald-200/80 truncate hidden md:inline">
+                {running.length > 0
+                  ? 'Kurmak için önce Minecraft’ı kapatıp güncelle.'
+                  : 'Tek tıkla en son sürüme geç.'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onClick={handleInstallUpdate}
+                className="h-7 px-3 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-[#04130b] font-extrabold text-[11.5px] inline-flex items-center gap-1.5 disabled:opacity-65"
+              >
+                <RefreshCw className={`w-3 h-3 ${installingUpdate ? 'animate-spin' : ''}`} />
+                {installingUpdate ? 'Başlatılıyor...' : 'Şimdi Güncelle'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setUpdateBannerDismissed(true)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-emerald-200 hover:bg-emerald-500/20"
+                title="Gizle"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              disabled={installingUpdate}
-              onClick={handleInstallUpdate}
-              className="mw-btn-sheen mw-hover-lift h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#04130b] font-extrabold text-[11.5px] inline-flex items-center gap-1.5 disabled:opacity-65"
-            >
-              <RefreshCw className={`w-3 h-3 ${installingUpdate ? 'animate-spin' : ''}`} />
-              {installingUpdate ? 'Başlatılıyor...' : 'Şimdi Güncelle'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setUpdateBannerDismissed(true)}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-emerald-200 hover:bg-emerald-500/20"
-              title="Şimdilik gizle"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+        )}
 
-      {!showSplash && config.settings.winterTheme !== false && <WinterSnowBackdrop />}
+        {!showSplash && config.settings.winterTheme !== false && <WinterSnowBackdrop />}
 
-      <main className="relative z-10 flex-1 min-h-0 min-w-0 mw-canvas-bg overflow-hidden">
-        <div key={page} className="mw-page-enter">
-          {page === 'instance' && (
-            <InstanceView
-              profile={activeProfile}
-              activeTab={instanceTab}
-              onTabChange={setInstanceTab}
-              items={items}
-              loadingItems={loadingItems}
-              isRunning={isRunning}
-              isRunningWithSession={isRunningWithSession}
-              isLaunching={isLaunching}
-              progress={progress}
-              logs={logsByProfile[activeProfile.id] || []}
-              username={config.activeUsername}
-              rewardStatus={rewardStatus}
-              claimingReward={claimingReward}
-              claimMessage={claimMessage}
-              totalClaimed={serverStatus?.reward?.totalClaimed || 0}
-              installingPack={installingPack}
-              updatingAll={updatingAll}
-              onLaunch={() => handleLaunch(activeProfile.id)}
-              onStop={() => handleStop(activeProfile.id)}
-              onRefreshContent={() => loadContent(activeProfile.id)}
-              onToggleItem={handleToggleItem}
-              onDeleteItem={handleDeleteItem}
-              onBulkToggle={handleBulkToggle}
-              onBulkDelete={handleBulkDelete}
-              onUploadFiles={handleUploadFiles}
-              onOpenDiscover={(type) => {
-                setDiscoverType(type);
-                navigate('discover');
-              }}
-              onUpdateAll={handleUpdateAll}
-              onInstallRecommended={handleInstallRecommended}
-              onApplyFpsOptions={handleApplyFpsOptions}
-              onEditVersion={() => setEditingProfile(activeProfile)}
-              onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
-              overlayHotkey={config.settings.overlayHotkey || 'F9'}
-              onToggleAutoConnect={async (val) => {
-                const r = await window.moonweel.updateProfile(activeProfile.id, { autoConnect: val });
-                if (r?.ok) setConfig(r.config);
-              }}
-              onDeleteProfile={handleDeleteProfile}
-              onClaimReward={handleClaimReward}
-              onRefreshReward={refreshReward}
-              onCopyText={handleCopyText}
-            />
-          )}
-
-          {page === 'home' && (
-            <HomeView
-              activeProfile={activeProfile}
-              activeUsername={config.activeUsername}
-              activeSkinDataUrl={currentSkin?.dataUrl || null}
-              activeSkinVariant={currentSkin?.variant || 'classic'}
-              installedItems={items}
-              serverStatus={serverStatus}
-              rewardStatus={rewardStatus}
-              recommended={recommended}
-              installingSlug={installingSlug}
-              overlayHotkey={config.settings.overlayHotkey || 'F9'}
-              onEditVersion={() => setEditingProfile(activeProfile)}
-              onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
-              onOpenSkins={() => navigate('skins')}
-              onOpenReward={() => navigate('reward')}
-              onOpenMods={() => {
-                setInstanceTab('content');
-                navigate('instance');
-              }}
-              onOpenDiscover={() => {
-                setDiscoverType('mod');
-                navigate('discover');
-              }}
-              onInstallRecommendedMod={handleInstallRecommendedSingle}
-            />
-          )}
-
-          {page === 'discover' && (
-            <DiscoverView
-              profile={activeProfile}
-              initialType={discoverType}
-              installedItems={items}
-              crossMinorDefault={config.settings.allowCrossMinorPacks !== false}
-              onToggleCrossMinor={(v) => handleUpdateSettings({ allowCrossMinorPacks: v })}
-              onInstalled={() => loadContent(activeProfile.id)}
-              onNotify={notify}
-            />
-          )}
-
-          {page === 'skins' && (
-            <SkinSelectorView
-              username={config.activeUsername}
-              accountType={config.activeAccountType || 'offline'}
-              isRunningWithSession={isRunningWithSession}
-              skins={skins}
-              activeSkinId={activeSkinId}
-              pendingSkinId={config.pendingSkinId || ''}
-              onRefresh={refreshSkins}
-              onSelect={async (skinId) => {
-                await window.moonweel.selectSkin(skinId);
-                setActiveSkinId(skinId);
-              }}
-              onNotify={notify}
-              onCopyText={handleCopyText}
-            />
-          )}
-
-          {page === 'reward' && (
-            <div className="h-full overflow-y-auto">
-              <RewardView
-                username={config.activeUsername}
+        <main className="relative z-10 flex-1 min-h-0 min-w-0 overflow-hidden">
+          <div key={page} className="mw-page-enter">
+            {page === 'instance' && (
+              <InstanceView
+                profile={activeProfile}
+                activeTab={instanceTab}
+                onTabChange={setInstanceTab}
+                items={items}
+                loadingItems={loadingItems}
+                isRunning={isRunning}
                 isRunningWithSession={isRunningWithSession}
+                isLaunching={isLaunching}
+                progress={progress}
+                logs={logsByProfile[activeProfile.id] || []}
+                username={config.activeUsername}
                 rewardStatus={rewardStatus}
-                claiming={claimingReward}
+                claimingReward={claimingReward}
                 claimMessage={claimMessage}
                 totalClaimed={serverStatus?.reward?.totalClaimed || 0}
-                onClaim={handleClaimReward}
-                onRefresh={refreshReward}
-                onLaunchOfficial={() => handleLaunch(officialId, true)}
+                installingPack={installingPack}
+                updatingAll={updatingAll}
+                onLaunch={() => handleLaunch(activeProfile.id)}
+                onStop={() => handleStop(activeProfile.id)}
+                onRefreshContent={() => loadContent(activeProfile.id)}
+                onToggleItem={handleToggleItem}
+                onDeleteItem={handleDeleteItem}
+                onBulkToggle={handleBulkToggle}
+                onBulkDelete={handleBulkDelete}
+                onUploadFiles={handleUploadFiles}
+                onOpenDiscover={(type) => {
+                  setDiscoverType(type);
+                  navigate('discover');
+                }}
+                onUpdateAll={handleUpdateAll}
+                onInstallRecommended={handleInstallRecommended}
+                onApplyFpsOptions={handleApplyFpsOptions}
+                onEditVersion={() => setEditingProfile(activeProfile)}
+                onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
+                overlayHotkey={config.settings.overlayHotkey || 'F9'}
+                onToggleAutoConnect={async (val) => {
+                  const r = await window.moonweel.updateProfile(activeProfile.id, { autoConnect: val });
+                  if (r?.ok) setConfig(r.config);
+                }}
+                onDeleteProfile={handleDeleteProfile}
+                onClaimReward={handleClaimReward}
+                onRefreshReward={refreshReward}
+                onCopyText={handleCopyText}
               />
-            </div>
-          )}
+            )}
 
-          {page === 'screenshots' && <ScreenshotsView activeProfile={activeProfile} />}
+            {page === 'home' && (
+              <HomeView
+                profiles={config.profiles}
+                activeProfile={activeProfile}
+                activeUsername={config.activeUsername}
+                activeAccountType={config.activeAccountType || 'offline'}
+                activeSkinDataUrl={currentSkin?.dataUrl || null}
+                activeSkinVariant={currentSkin?.variant || 'classic'}
+                installedItems={items}
+                serverStatus={serverStatus}
+                rewardStatus={rewardStatus}
+                running={running}
+                isRunning={isRunning}
+                isLaunching={isLaunching}
+                progress={progress}
+                onSelectProfile={async (profileId) => {
+                  await window.moonweel.selectProfile(profileId);
+                  setConfig((prev) => (prev ? { ...prev, activeProfileId: profileId } : prev));
+                }}
+                onCreateProfile={() => setShowCreateModal(true)}
+                onEditVersion={() => setEditingProfile(activeProfile)}
+                onLaunchMenu={() => handleLaunch(activeProfile.id, false)}
+                onLaunchServer={() => handleLaunch(activeProfile.id, true)}
+                onStop={() => handleStop(activeProfile.id)}
+                onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
+                onOpenSkins={() => navigate('skins')}
+                onOpenReward={() => navigate('reward')}
+                onOpenMods={() => {
+                  setInstanceTab('content');
+                  navigate('instance');
+                }}
+                onOpenLogs={() => {
+                  setInstanceTab('logs');
+                  navigate('instance');
+                }}
+              />
+            )}
 
-          {page === 'settings' && (
-            <SettingsView
-              initialSection={settingsSection}
-              settings={config.settings}
-              activeProfile={activeProfile}
-              activeUsername={config.activeUsername}
-              savedUsernames={config.savedUsernames}
-              appVersion={appVersion}
-              osVersion={osVersion}
-              dataRoot={dataRoot}
-              hwidShort={hwidShort}
-              updateState={updateState}
-              installingUpdate={installingUpdate}
-              installingPack={installingPack}
-              onUpdateSettings={handleUpdateSettings}
-              onSetAccount={handleSetAccount}
-              onRemoveAccount={handleRemoveAccount}
-              onOptimizeRam={handleOptimizeRam}
-              onApplyFpsOptions={handleApplyFpsOptions}
-              onInstallRecommended={handleInstallRecommended}
-              onCheckUpdates={handleCheckUpdates}
-              onDownloadUpdate={handleDownloadUpdate}
-              onInstallUpdate={handleInstallUpdate}
-              onCopyText={handleCopyText}
-              onNotify={notify}
-            />
-          )}
-        </div>
-      </main>
+            {page === 'discover' && (
+              <DiscoverView
+                profile={activeProfile}
+                initialType={discoverType}
+                installedItems={items}
+                crossMinorDefault={config.settings.allowCrossMinorPacks !== false}
+                onToggleCrossMinor={(v) => handleUpdateSettings({ allowCrossMinorPacks: v })}
+                onInstalled={() => loadContent(activeProfile.id)}
+                onNotify={notify}
+              />
+            )}
 
-      <LaunchDock
-        profiles={config.profiles}
-        activeProfile={activeProfile}
-        running={running}
-        isRunning={isRunning}
-        isLaunching={isLaunching}
-        progress={progress}
-        modCount={activeModCount}
-        overlayHotkey={config.settings.overlayHotkey || 'F9'}
-        onSelectProfile={async (profileId) => {
-          await window.moonweel.selectProfile(profileId);
-          setConfig((prev) => (prev ? { ...prev, activeProfileId: profileId } : prev));
-        }}
-        onCreateProfile={() => setShowCreateModal(true)}
-        onEditProfile={() => setEditingProfile(activeProfile)}
-        onLaunchMenu={() => handleLaunch(activeProfile.id, false)}
-        onLaunchServer={() => handleLaunch(activeProfile.id, true)}
-        onStop={() => handleStop(activeProfile.id)}
-        onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
-        onOpenMods={() => {
-          setInstanceTab('content');
-          navigate('instance');
-        }}
-        onOpenLogs={() => {
-          setInstanceTab('logs');
-          navigate('instance');
-        }}
-      />
+            {page === 'skins' && (
+              <SkinSelectorView
+                username={config.activeUsername}
+                accountType={config.activeAccountType || 'offline'}
+                isRunningWithSession={isRunningWithSession}
+                skins={skins}
+                activeSkinId={activeSkinId}
+                pendingSkinId={config.pendingSkinId || ''}
+                onRefresh={refreshSkins}
+                onSelect={async (skinId) => {
+                  await window.moonweel.selectSkin(skinId);
+                  setActiveSkinId(skinId);
+                }}
+                onNotify={notify}
+                onCopyText={handleCopyText}
+              />
+            )}
+
+            {page === 'reward' && (
+              <div className="h-full overflow-y-auto">
+                <RewardView
+                  username={config.activeUsername}
+                  isRunningWithSession={isRunningWithSession}
+                  rewardStatus={rewardStatus}
+                  claiming={claimingReward}
+                  claimMessage={claimMessage}
+                  totalClaimed={serverStatus?.reward?.totalClaimed || 0}
+                  onClaim={handleClaimReward}
+                  onRefresh={refreshReward}
+                  onLaunchOfficial={() => handleLaunch(officialId, true)}
+                />
+              </div>
+            )}
+
+            {page === 'screenshots' && <ScreenshotsView activeProfile={activeProfile} />}
+
+            {page === 'settings' && (
+              <SettingsView
+                initialSection={settingsSection}
+                settings={config.settings}
+                activeProfile={activeProfile}
+                activeUsername={config.activeUsername}
+                savedUsernames={config.savedUsernames}
+                appVersion={appVersion}
+                osVersion={osVersion}
+                dataRoot={dataRoot}
+                hwidShort={hwidShort}
+                updateState={updateState}
+                installingUpdate={installingUpdate}
+                installingPack={installingPack}
+                onUpdateSettings={handleUpdateSettings}
+                onSetAccount={handleSetAccount}
+                onRemoveAccount={handleRemoveAccount}
+                onOptimizeRam={handleOptimizeRam}
+                onApplyFpsOptions={handleApplyFpsOptions}
+                onInstallRecommended={handleInstallRecommended}
+                onCheckUpdates={handleCheckUpdates}
+                onDownloadUpdate={handleDownloadUpdate}
+                onInstallUpdate={handleInstallUpdate}
+                onCopyText={handleCopyText}
+                onNotify={notify}
+              />
+            )}
+          </div>
+        </main>
+      </div>
 
       {(showCreateModal || editingProfile) && (
         <CreateProfileModal
@@ -1018,7 +999,7 @@ export default function App() {
       )}
 
       {/* Toast Stack */}
-      <div className="fixed bottom-[88px] right-5 z-50 flex flex-col gap-2 pointer-events-none">
+      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}

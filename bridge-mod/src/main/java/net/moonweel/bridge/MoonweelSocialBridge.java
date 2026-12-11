@@ -47,13 +47,28 @@ public final class MoonweelSocialBridge {
     private static final boolean USING_BITMAP_FONT = BADGE_STYLE != null;
     private static final class_2583 FALLBACK_M_STYLE = class_2583.field_24360.method_36139(0x38BDF8).method_10982(Boolean.TRUE);
 
+    public static final class ChatRecord {
+        public final long id;
+        public final String user;
+        public final String server;
+        public final String text;
+        ChatRecord(long id, String user, String server, String text) {
+            this.id = id;
+            this.user = user;
+            this.server = server;
+            this.text = text;
+        }
+    }
+
     private static volatile Path socialFile;
     private static volatile Path serverOutFile;
+    private static volatile Path chatOutboxFile;
     private static long lastSocialMtime = -1L;
     private static long lastServerCheckMs = 0L;
     private static String lastWrittenServer = null;
 
     private static volatile Set<String> activeUsersLower = Collections.emptySet();
+    private static volatile List<ChatRecord> recentMessages = Collections.emptyList();
     private static volatile String selfLower = "";
     private static volatile boolean showTabBadge = true;
     private static volatile boolean showSelfNametag = true;
@@ -61,8 +76,27 @@ public final class MoonweelSocialBridge {
     private static volatile boolean winterSnow = true;
     private static volatile String currentServerLabel = "";
 
-    public static boolean isWinterSnowEnabled() {
-        return winterSnow;
+    public static boolean isWinterSnowEnabled() { return winterSnow; }
+    public static void setWinterSnow(boolean v) { winterSnow = v; }
+    public static boolean isShowTabBadge() { return showTabBadge; }
+    public static void setShowTabBadge(boolean v) { showTabBadge = v; }
+    public static boolean isShowSelfNametag() { return showSelfNametag; }
+    public static void setShowSelfNametag(boolean v) { showSelfNametag = v; }
+    public static boolean isEchoChat() { return echoChat; }
+    public static void setEchoChat(boolean v) { echoChat = v; }
+    public static int getActiveCount() { return Math.max(1, activeUsersLower.size()); }
+    public static List<ChatRecord> getRecentMessages() { return recentMessages; }
+
+    public static synchronized void queueOutgoingChat(String rawText) {
+        String text = cleanPlain(rawText, 180);
+        if (text.isEmpty() || chatOutboxFile == null) return;
+        try {
+            String esc = text.replace("\\", "\\\\").replace("\"", "\\\"");
+            String srv = cleanPlain(currentServerLabel, 36).replace("\\", "").replace("\"", "");
+            String json = "{\"ts\":" + System.currentTimeMillis() + ",\"server\":\"" + srv + "\",\"text\":\"" + esc + "\"}\n";
+            Files.writeString(chatOutboxFile, json, StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+        } catch (Throwable ignored) {}
     }
 
     private static boolean inboxSeeded = false;
@@ -84,6 +118,7 @@ public final class MoonweelSocialBridge {
     static void init(Path configDir) {
         socialFile = configDir.resolve("moonweel-social.json");
         serverOutFile = configDir.resolve("moonweel-server-now.txt");
+        chatOutboxFile = configDir.resolve("moonweel-chat-outbox.json");
         pollOnce();
     }
 
@@ -141,30 +176,33 @@ public final class MoonweelSocialBridge {
 
             Object rawInbox = root.get("inbox");
             if (rawInbox instanceof List<?> inbox) {
+                java.util.ArrayList<ChatRecord> snapshot = new java.util.ArrayList<>(inbox.size());
+                for (Object item : inbox) {
+                    if (!(item instanceof Map<?, ?> m)) continue;
+                    long id = asLong(m.get("id"));
+                    String user = cleanPlain(m.get("u"), 20);
+                    String srv = cleanPlain(m.get("s"), 36);
+                    String text = cleanPlain(m.get("t"), 200);
+                    if (!user.isEmpty() && !text.isEmpty()) {
+                        snapshot.add(new ChatRecord(id, user, srv, text));
+                    }
+                }
+                recentMessages = Collections.unmodifiableList(snapshot);
+
                 long maxId = lastShownChatId;
                 if (!inboxSeeded) {
-                    for (Object item : inbox) {
-                        if (item instanceof Map<?, ?> m) {
-                            long id = asLong(m.get("id"));
-                            if (id > maxId) maxId = id;
-                        }
+                    for (ChatRecord rec : snapshot) {
+                        if (rec.id > maxId) maxId = rec.id;
                     }
                     lastShownChatId = maxId;
                     inboxSeeded = true;
                     return;
                 }
-                for (Object item : inbox) {
-                    if (!(item instanceof Map<?, ?> m)) continue;
-                    long id = asLong(m.get("id"));
-                    if (id <= lastShownChatId) continue;
-                    lastShownChatId = id;
+                for (ChatRecord rec : snapshot) {
+                    if (rec.id <= lastShownChatId) continue;
+                    lastShownChatId = rec.id;
                     if (!echoChat) continue;
-                    String user = cleanPlain(m.get("u"), 20);
-                    String srv = cleanPlain(m.get("s"), 36);
-                    String text = cleanPlain(m.get("t"), 200);
-                    if (!user.isEmpty() && !text.isEmpty()) {
-                        pushLocalChatMessage(user, srv, text);
-                    }
+                    pushLocalChatMessage(rec.user, rec.server, rec.text);
                 }
             }
         } catch (Throwable ignored) {}

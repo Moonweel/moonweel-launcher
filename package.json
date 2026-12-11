@@ -1,7 +1,7 @@
 {
   "name": "moonweel-launcher",
-  "version": "2.5.16",
-  "description": "Moonweel Network Resmi Minecraft Launcher — 3D Skin Seçici, çoklu sürüm/yükleyici, Ultra FPS motoru ve 1x Amethyst Key ödülü.",
+  "version": "3.0.0",
+  "description": "Moonweel Client v3.0 — Minecraft içi Native PvP Client & HUD Editörü, gerçek F11 tam ekran FPS motoru, 3D Skin Stüdyosu ve 1x Amethyst Key ödülü.",
   "author": "Moonweel Network",
   "license": "GPL-3.0-or-later",
   "homepage": "https://moonweel.net/launcher/",
@@ -67,8 +67,8 @@
         "to": "icon.png"
       },
       {
-        "from": "build/moonweel-bridge-1.0.7.jar",
-        "to": "moonweel-bridge-1.0.7.jar"
+        "from": "build/moonweel-bridge-2.0.0.jar",
+        "to": "moonweel-bridge-2.0.0.jar"
       },
       {
         "from": "build/moonweel-media.exe",

@@ -29,13 +29,15 @@ import java.util.concurrent.atomic.AtomicLong;
  * Time & Weather Changer / Cubes Without Borders tweaks directly on Minecraft's render thread (~200 ms).
  */
 public final class MoonweelBridgeMod implements ClientModInitializer {
-    public static final String VERSION = "1.0.7";
+    public static final String VERSION = "2.0.0";
+    private static volatile MoonweelBridgeMod INSTANCE = null;
 
     private Path configDir;
     private Path cmdFile;
     private Path ackFile;
     private Path aliveFile;
     private volatile boolean nativeOverlayActive = false;
+    private volatile boolean nativeClientMenuActive = false;
     private final AtomicLong lastSeq = new AtomicLong(-1L);
     private final AtomicLong lastMtime = new AtomicLong(-1L);
     private final AtomicLong lastAliveWrite = new AtomicLong(0L);
@@ -45,6 +47,7 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        INSTANCE = this;
         try {
             selfPid = ProcessHandle.current().pid();
         } catch (Throwable ignored) {}
@@ -75,6 +78,13 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
             nativeOverlayActive = false;
         }
 
+        try {
+            nativeClientMenuActive = MoonweelPvpRuntime.register(configDir);
+        } catch (Throwable t) {
+            System.err.println("[MoonweelBridge] Native PvP HUD / Client menu hooks unavailable: " + t.getMessage());
+            nativeClientMenuActive = false;
+        }
+
         writeAlive(true);
 
         ScheduledExecutorService exec = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -83,7 +93,16 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
             return t;
         });
         exec.scheduleWithFixedDelay(this::pollOnce, 200L, 100L, TimeUnit.MILLISECONDS);
-        System.out.println("[MoonweelBridge] v" + VERSION + " initialized (pid=" + selfPid + ", nativeHud=" + nativeOverlayActive + ").");
+        System.out.println("[MoonweelBridge] v" + VERSION + " initialized (pid=" + selfPid + ", nativeHud=" + nativeOverlayActive + ", nativeClientMenu=" + nativeClientMenuActive + ").");
+    }
+
+    public static void applyQuickClientPatch(Map<String, Object> patch) {
+        MoonweelBridgeMod inst = INSTANCE;
+        if (inst == null || patch == null || patch.isEmpty()) return;
+        Object mc = getMinecraftInstance();
+        if (mc instanceof Executor ex) {
+            ex.execute(() -> inst.applyOnRenderThread(mc, 0L, patch));
+        }
     }
 
     private void pollOnce() {
@@ -142,6 +161,7 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
             String json = "{\"ok\":true,\"version\":\"" + VERSION + "\",\"pid\":" + selfPid
                     + ",\"nativeHud\":" + nativeOverlayActive
                     + ",\"nativeLyrics\":" + nativeOverlayActive
+                    + ",\"nativeClientMenu\":" + nativeClientMenuActive
                     + ",\"ts\":" + now + "}\n";
             Files.writeString(aliveFile, json, StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
@@ -167,7 +187,22 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
 
     private void deduplicateFpsOverlay() {
         try {
+            // When Moonweel Client 2.0 native FPS HUD widget is enabled, disable duplicate Sodium Extra / FPS Display text
+            MoonweelHudConfig.WidgetSlot fpsSlot = MoonweelHudConfig.get("fps");
+            boolean nativeFpsOn = nativeClientMenuActive && fpsSlot != null && fpsSlot.enabled;
             Object seOpts = getSodiumExtraOptions();
+            if (nativeFpsOn) {
+                setFpsDisplayEnabled(false);
+                if (seOpts != null) {
+                    Object extra = getField(seOpts, "extraSettings");
+                    if (extra != null && Boolean.TRUE.equals(getField(extra, "showFps"))) {
+                        if (setField(extra, "showFps", false)) {
+                            try { invoke0(seOpts, "writeChanges"); } catch (Throwable ignored) {}
+                        }
+                    }
+                }
+                return;
+            }
             if (seOpts == null) return;
             Object extra = getField(seOpts, "extraSettings");
             if (extra == null) return;

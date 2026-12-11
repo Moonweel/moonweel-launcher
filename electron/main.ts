@@ -44,6 +44,7 @@ import {
   enableBorderlessFullscreen,
   fetchSkyCatalog,
   hasNativeBridgeOverlay,
+  hasNativeClientMenu,
   isCwbInstalled,
   isSkyboxifyInstalled,
   listDownloadedSkyFilenames,
@@ -133,7 +134,7 @@ function getCachedModMeta(fullPath: string, size: number, mtimeMs: number): Pars
 
 app.setAppUserModelId('net.moonweel.launcher');
 
-const gotLock = app.requestSingleInstanceLock();
+const gotLock = process.env.MOONWEEL_CAPTURE_PATH ? true : app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 }
@@ -251,7 +252,7 @@ function toggleOverlayWindow(forceShow?: boolean): boolean {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: true
+      backgroundThrottling: !process.env.MOONWEEL_CAPTURE_PATH
     }
   });
   overlayWindow.on('closed', () => {
@@ -312,6 +313,12 @@ function isNativeBridgeHandlingOverlays(): boolean {
   const live = getRunningInstances();
   if (live.length === 0) return false;
   return live.every((r) => hasNativeBridgeOverlay(getInstanceDir(r.profileId), r.pid));
+}
+
+function isNativeClientMenuRunning(): boolean {
+  const live = getRunningInstances();
+  if (live.length === 0) return false;
+  return live.some((r) => hasNativeClientMenu(getInstanceDir(r.profileId), r.pid));
 }
 
 function writeFileAtomicSafe(targetPath: string, data: string | Buffer): void {
@@ -682,10 +689,60 @@ async function pollSocialState(force = false): Promise<void> {
   }
 }
 
+let chatOutboxTimer: NodeJS.Timeout | null = null;
+let chatOutboxBusy = false;
+
+async function drainNativeChatOutbox(): Promise<void> {
+  if (chatOutboxBusy || process.env.MOONWEEL_CAPTURE_PATH) return;
+  const running = getRunningInstances();
+  if (running.length === 0) return;
+  chatOutboxBusy = true;
+  try {
+    for (const r of running) {
+      const outboxPath = path.join(getInstanceDir(r.profileId), 'config', 'moonweel-chat-outbox.json');
+      if (!fs.existsSync(outboxPath)) continue;
+      let raw = '';
+      try {
+        raw = fs.readFileSync(outboxPath, 'utf8');
+        fs.unlinkSync(outboxPath);
+      } catch {
+        continue;
+      }
+      if (!raw.trim()) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        const text = String(parsed?.text || '').trim().slice(0, 180);
+        const srv = String(parsed?.server || socialCurrentServer || '').trim().slice(0, 36);
+        const uname = (r.username || config?.activeUsername || '').trim();
+        if (text && /^[A-Za-z0-9_]{3,16}$/.test(uname)) {
+          const sent = await sendLauncherChat({
+            username: uname,
+            hwid: machineHwid,
+            sessionId: r.sessionId || null,
+            server: srv,
+            text
+          });
+          if (sent?.ok && sent.message) {
+            appendSocialMessages([sent.message]);
+            writeSocialBridgeFiles(true);
+            broadcastSocialUpdate(0, false);
+          }
+        }
+      } catch {}
+    }
+  } finally {
+    chatOutboxBusy = false;
+  }
+}
+
 function stopSocialBridgePump(): void {
   if (socialTimer) {
     clearInterval(socialTimer);
     socialTimer = null;
+  }
+  if (chatOutboxTimer) {
+    clearInterval(chatOutboxTimer);
+    chatOutboxTimer = null;
   }
   socialTimerMode = 'none';
 }
@@ -698,6 +755,14 @@ function syncSocialBridgePump(): void {
   const nextMode: 'none' | 'fast' | 'slow' = hasRunning || overlayVisible ? 'fast' : mainAlive ? 'slow' : 'none';
   if (hasRunning) {
     writeSocialBridgeFiles(false);
+    if (!chatOutboxTimer) {
+      chatOutboxTimer = setInterval(() => {
+        drainNativeChatOutbox().catch(() => {});
+      }, 900);
+    }
+  } else if (chatOutboxTimer) {
+    clearInterval(chatOutboxTimer);
+    chatOutboxTimer = null;
   }
   if (nextMode === socialTimerMode) return;
   stopSocialBridgePump();
@@ -709,6 +774,11 @@ function syncSocialBridgePump(): void {
     if (nextMode === 'slow' && mainWindow && !mainWindow.isDestroyed() && mainWindow.isMinimized()) return;
     pollSocialState(false).catch(() => {});
   }, periodMs);
+  if (hasRunning && !chatOutboxTimer) {
+    chatOutboxTimer = setInterval(() => {
+      drainNativeChatOutbox().catch(() => {});
+    }, 900);
+  }
 }
 
 let lastMcClientRect: Electron.Rectangle | null = null;
@@ -882,7 +952,7 @@ function syncLyricsHudWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: true
+      backgroundThrottling: !process.env.MOONWEEL_CAPTURE_PATH
     }
   });
   lyricsHudWindow.setIgnoreMouseEvents(true);
@@ -962,7 +1032,7 @@ function syncMusicHudWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: true
+      backgroundThrottling: !process.env.MOONWEEL_CAPTURE_PATH
     }
   });
   musicHudWindow.setIgnoreMouseEvents(!interactive);
@@ -990,6 +1060,9 @@ function registerOverlayHotkey(): void {
   try { globalShortcut.unregisterAll(); } catch {}
   overlayHotkeyRegistered = false;
   if (process.env.MOONWEEL_CAPTURE_PATH) return;
+  // When Moonweel Client Engine 2.0 is running inside Minecraft, never steal F9 globally —
+  // Minecraft opens its zero-overhead native Right Shift / F9 menu inside true F11 Exclusive Fullscreen.
+  if (isNativeClientMenuRunning()) return;
   const hk = String(config?.settings?.overlayHotkey || 'F9');
   if (hk === 'off' || !VALID_HOTKEYS.has(hk)) return;
   try {
@@ -1176,6 +1249,14 @@ function emitState() {
   syncElectronGamePriority(isRunning);
   if (lastHudRunState !== isRunning) {
     lastHudRunState = isRunning;
+    if (isRunning && isNativeClientMenuRunning()) {
+      // Hibernate Electron overlay windows while native client runs in true F11 Fullscreen (~0% GPU/CPU)
+      if (overlayWindow && !overlayWindow.isDestroyed()) {
+        try { overlayWindow.destroy(); } catch {}
+        overlayWindow = null;
+      }
+    }
+    registerOverlayHotkey();
     syncNativeMediaPump();
     syncHudFocusWatcher();
     syncMusicHudWindow();
@@ -1262,7 +1343,7 @@ function createWindow() {
     minHeight: 660,
     frame: false,
     titleBarStyle: 'hidden',
-    backgroundColor: '#0d1322',
+    backgroundColor: '#080b13',
     icon: winIcon,
     show: !capturePath,
     webPreferences: {
@@ -1270,7 +1351,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: true
+      backgroundThrottling: !process.env.MOONWEEL_CAPTURE_PATH
     }
   });
   if (winIcon) {
@@ -1324,6 +1405,9 @@ function createWindow() {
 
   if (capturePath) {
     mainWindow.webContents.on('did-finish-load', async () => {
+      try {
+        await mainWindow!.webContents.insertCSS('*, *::before, *::after { animation: none !important; transition: none !important; }');
+      } catch {}
       await new Promise((r) => setTimeout(r, 1500));
       try {
         await mainWindow!.webContents.executeJavaScript(`
