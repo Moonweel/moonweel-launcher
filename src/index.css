@@ -490,23 +490,57 @@ input[type='range'].mw-slider::-webkit-slider-thumb:hover {
 @keyframes mwTabEnter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 7px, 0);
+    transform: translate3d(0, 8px, 0) scale(0.99);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes mwOverlayIn {
   0% {
     opacity: 0;
-    transform: scale(0.968) translate3d(0, 8px, 0);
+    transform: scale(0.956) translate3d(0, 12px, 0);
   }
   100% {
     opacity: 1;
     transform: scale(1) translate3d(0, 0, 0);
   }
+}
+
+@keyframes mwF9WelcomeVeil {
+  0% { opacity: 0; }
+  18% { opacity: 1; }
+  66% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.028); }
+}
+
+@keyframes mwF9WelcomeLogo {
+  0% { opacity: 0; transform: scale(0.64) translate3d(0, 14px, 0); }
+  28% { opacity: 1; transform: scale(1.06) translate3d(0, -2px, 0); }
+  44% { transform: scale(1) translate3d(0, 0, 0); }
+  74% { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: scale(1.1) translate3d(0, -8px, 0); }
+}
+
+@keyframes mwF9WelcomeText {
+  0% { opacity: 0; transform: translate3d(0, 12px, 0); }
+  30% { opacity: 1; transform: translate3d(0, 0, 0); }
+  72% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(0, -6px, 0); }
+}
+
+@keyframes mwF9WelcomeBar {
+  0% { opacity: 0; transform: scaleX(0); }
+  26% { opacity: 1; transform: scaleX(1); }
+  72% { opacity: 0.9; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1.25); }
+}
+
+@keyframes mwF9WelcomeRing {
+  0% { opacity: 0.72; transform: scale(0.75); }
+  100% { opacity: 0; transform: scale(1.75); }
 }
 
 @keyframes mwStaggerUp {
@@ -695,10 +729,37 @@ input[type='range'].mw-slider::-webkit-slider-thumb:hover {
   animation: mwPageEnter 0.23s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .mw-tab-enter {
-  animation: mwTabEnter 0.19s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mwTabEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 .mw-overlay-in {
-  animation: mwOverlayIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: mwOverlayIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+.mw-f9-welcome-veil {
+  animation: mwF9WelcomeVeil 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+.mw-f9-welcome-logo {
+  animation: mwF9WelcomeLogo 0.92s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+.mw-f9-welcome-text {
+  animation: mwF9WelcomeText 0.88s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
+  will-change: transform, opacity;
+}
+.mw-f9-welcome-bar {
+  animation: mwF9WelcomeBar 0.86s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  will-change: transform, opacity;
+}
+.mw-f9-welcome-ring {
+  animation: mwF9WelcomeRing 0.88s cubic-bezier(0.16, 1, 0.3, 1) 0.04s forwards;
+  will-change: transform, opacity;
+}
+body.mw-overlay-paused *,
+body.mw-overlay-paused *::before,
+body.mw-overlay-paused *::after {
+  animation-play-state: paused !important;
 }
 .mw-stagger {
   animation: mwStaggerUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) var(--mw-delay, 0ms) both;

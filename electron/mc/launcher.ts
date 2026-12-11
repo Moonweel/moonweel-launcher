@@ -1387,11 +1387,16 @@ export async function launchProfile(
     ensureDefaultServersDat(instanceDir);
     deduplicateFpsConfig(instanceDir);
     const pendingUltraMarker = path.join(instanceDir, 'config', '.mw-apply-ultra-fps-once');
-    if (fs.existsSync(pendingUltraMarker)) {
+    const isFreshOptions = !fs.existsSync(path.join(instanceDir, 'options.txt'));
+    if (fs.existsSync(pendingUltraMarker) || isFreshOptions) {
       try {
         const appliedRes = applyUltraFpsOptions(instanceDir);
-        fs.unlinkSync(pendingUltraMarker);
-        pushLog(cb, profileId, `[Moonweel] Ultra FPS ayarları uygulandı (${appliedRes.updatedKeys} ayar, yedek: options.txt.bak).`);
+        if (fs.existsSync(pendingUltraMarker)) fs.unlinkSync(pendingUltraMarker);
+        pushLog(
+          cb,
+          profileId,
+          `[Moonweel] Ultra FPS ayarları uygulandı (${isFreshOptions ? 'ilk kurulum, V-Sync kapalı · ' : ''}${appliedRes.updatedKeys} ayar).`
+        );
       } catch {}
     }
     ensureWindowsHighPerfGpu(javaInfo.path);

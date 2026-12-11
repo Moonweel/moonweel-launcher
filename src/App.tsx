@@ -49,7 +49,7 @@ const DEMO_PREVIEW_ITEMS: ContentItem[] = [
 
 export default function App() {
   const [config, setConfig] = useState<LauncherConfig | null>(null);
-  const [appVersion, setAppVersion] = useState('2.5.11');
+  const [appVersion, setAppVersion] = useState('2.5.12');
   const [showSplash, setShowSplash] = useState(true);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const lastLaunchConnectRef = useRef(false);
@@ -167,7 +167,7 @@ export default function App() {
       }
       setDemoMode(isDemo);
       setConfig(cfg);
-      setAppVersion(data.appVersion || '2.5.11');
+      setAppVersion(data.appVersion || '2.5.12');
       if (data.justUpdated?.to) {
         const fromTxt = data.justUpdated.from ? `v${data.justUpdated.from} → ` : '';
         notify('success', `Moonweel Launcher güncellendi! (${fromTxt}v${data.justUpdated.to})`);

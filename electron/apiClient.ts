@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { getSigningKey } from './signingKey';
 
 export const API_BASE = 'https://moonweel.net/api/launcher';
-export const APP_VERSION = '2.5.11';
+export const APP_VERSION = '2.5.12';
 
 function canonicalJson(obj: Record<string, unknown>): string {
   const sorted: Record<string, unknown> = {};

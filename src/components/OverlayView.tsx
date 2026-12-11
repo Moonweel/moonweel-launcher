@@ -113,19 +113,43 @@ export const OverlayView: React.FC = () => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [hotkey, setHotkey] = useState('F9');
   const [memMb, setMemMb] = useState(4096);
-  const [appVersion, setAppVersion] = useState('2.5.11');
+  const [appVersion, setAppVersion] = useState('2.5.12');
+  const [playerName, setPlayerName] = useState('Oyuncu');
+  const [welcomeSeq, setWelcomeSeq] = useState(1);
+  const [showWelcome, setShowWelcome] = useState(true);
+  const welcomeTimerRef = useRef<number | null>(null);
   const overlayRootRef = useRef<HTMLDivElement | null>(null);
 
+  const triggerWelcome = useCallback(() => {
+    setWelcomeSeq((n) => n + 1);
+    setShowWelcome(true);
+    if (welcomeTimerRef.current) window.clearTimeout(welcomeTimerRef.current);
+    welcomeTimerRef.current = window.setTimeout(() => {
+      setShowWelcome(false);
+      welcomeTimerRef.current = null;
+    }, 950);
+  }, []);
+
   useEffect(() => {
+    triggerWelcome();
     let wasHidden = document.hidden;
+    let lastReplayAt = Date.now();
+    document.body.classList.toggle('mw-overlay-paused', document.hidden);
     const replay = () => {
+      document.body.classList.remove('mw-overlay-paused');
+      const now = Date.now();
+      if (now - lastReplayAt < 350) return;
+      lastReplayAt = now;
       const el = overlayRootRef.current;
-      if (!el) return;
-      el.classList.remove('mw-overlay-in');
-      void el.offsetWidth;
-      el.classList.add('mw-overlay-in');
+      if (el) {
+        el.classList.remove('mw-overlay-in');
+        void el.offsetWidth;
+        el.classList.add('mw-overlay-in');
+      }
+      triggerWelcome();
     };
     const onVis = () => {
+      document.body.classList.toggle('mw-overlay-paused', document.hidden);
       if (wasHidden && !document.hidden) replay();
       wasHidden = document.hidden;
     };
@@ -140,11 +164,13 @@ export const OverlayView: React.FC = () => {
     window.addEventListener('blur', onBlur);
     window.addEventListener('focus', onFocus);
     return () => {
+      document.body.classList.remove('mw-overlay-paused');
+      if (welcomeTimerRef.current) window.clearTimeout(welcomeTimerRef.current);
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [triggerWelcome]);
   const [gameRunning, setGameRunning] = useState(false);
   const [fixingBorderless, setFixingBorderless] = useState(false);
   const [players, setPlayers] = useState(0);
@@ -188,6 +214,8 @@ export const OverlayView: React.FC = () => {
       document.documentElement.setAttribute('data-theme', resolved);
       document.documentElement.setAttribute('data-accent', cfg?.settings?.accent || 'sky');
       document.documentElement.setAttribute('data-effects', cfg?.settings?.advancedRendering === false ? 'off' : 'on');
+      const rawUser = String(cfg?.activeUsername || '').trim();
+      setPlayerName(rawUser || 'Oyuncu');
       setHotkey(cfg?.settings?.overlayHotkey || 'F9');
       setMemMb(cfg?.settings?.memoryMb || 4096);
       setMusicHudEnabled(Boolean(cfg?.settings?.musicHudEnabled));
@@ -506,165 +534,244 @@ export const OverlayView: React.FC = () => {
 
   const isPresetActive = (id: 'ultra-fps' | 'balanced' | 'sky-visual') => {
     if (!tweaks) return false;
-    if (id === 'ultra-fps') return tweaks.renderDistance <= 10 && tweaks.particles === 2 && !tweaks.skyFog;
+    if (id === 'ultra-fps') return tweaks.renderDistance <= 8 && !tweaks.enableVsync && !tweaks.skyFog && tweaks.renderClouds === 'false';
     if (id === 'balanced') return tweaks.renderDistance === 12 && tweaks.particles === 1 && tweaks.renderClouds === 'fast';
     return tweaks.renderDistance >= 16 && tweaks.particles === 0 && !tweaks.skyFog;
   };
 
+  const tabMeta: Record<OverlayTab, { title: string; subtitle: string }> = {
+    sky: { title: 'Gökyüzü Stüdyosu', subtitle: 'Özel animasyonlu gökyüzleri ve yalnızca sende görünen saat / hava' },
+    fps: { title: 'FPS & Grafik', subtitle: 'Anlık performans profilleri ve akıcı görüntü ayarları' },
+    music: { title: 'Müzik & 3D Sözler', subtitle: 'Spotify / tarayıcı kontrolü, köşe kartı ve canlı ritim senkronu' },
+    addons: { title: 'Tek Tıkla Eklentiler', subtitle: 'Önerilen gökyüzü, shader ve PvP FPS modları' },
+    mods: { title: `Modlarım (${items.length})`, subtitle: 'Aktif profildeki modlar, kaynak paketleri ve shader’lar' },
+    quick: { title: 'Kısayollar', subtitle: 'Klasörler, hesap araçları ve Discord durumu' }
+  };
+
+  const navItems: { id: OverlayTab; label: string; icon: React.ReactNode; badge?: string; liveDot?: boolean }[] = [
+    { id: 'sky', label: 'Gökyüzü', icon: <CloudSun className="w-4 h-4 shrink-0" />, badge: String(skies.length || 6) },
+    { id: 'fps', label: 'FPS & Grafik', icon: <Zap className="w-4 h-4 shrink-0" /> },
+    {
+      id: 'music',
+      label: 'Müzik',
+      icon: <SpotifyGlyph className={`w-4 h-4 shrink-0 ${media?.hasSession && media?.status === 'playing' ? 'text-[#1db954]' : ''}`} />,
+      liveDot: Boolean(media?.hasSession && media?.status === 'playing')
+    },
+    { id: 'addons', label: 'Eklentiler', icon: <Puzzle className="w-4 h-4 shrink-0" /> },
+    { id: 'mods', label: 'Modlarım', icon: <Box className="w-4 h-4 shrink-0" />, badge: items.length > 0 ? String(items.length) : undefined },
+    { id: 'quick', label: 'Kısayollar', icon: <Gamepad2 className="w-4 h-4 shrink-0" /> }
+  ];
+
   return (
-    <div ref={overlayRootRef} className="mw-overlay-in h-screen w-screen flex flex-col bg-canvas text-white border border-accent/50 overflow-hidden select-none shadow-2xl">
-      {/* Compact Draggable Command Header (44px) */}
-      <header className="titlebar-drag h-11 px-3.5 bg-rail border-b border-borderSubtle flex items-center justify-between gap-2.5 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-6 h-6 rounded-md bg-accent/15 border border-accent/35 flex items-center justify-center shrink-0">
-            <img src="./logo.png" alt="Moonweel" className="w-4 h-4 object-contain" />
+    <div
+      ref={overlayRootRef}
+      className="mw-overlay-in relative h-screen w-screen flex bg-canvas text-white border border-accent/45 overflow-hidden select-none shadow-2xl"
+    >
+      {/* Signature non-blocking F9 open welcome crest (unmounts cleanly after 950ms -> 0% idle GPU) */}
+      {showWelcome && (
+        <div
+          key={welcomeSeq}
+          aria-hidden="true"
+          className="mw-f9-welcome-veil pointer-events-none absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#060c1a]/82"
+          style={{
+            backgroundImage: 'radial-gradient(circle at 50% 46%, rgba(56,189,248,0.22) 0%, rgba(37,99,235,0.10) 32%, rgba(6,12,26,0.90) 74%)'
+          }}
+        >
+          <div className="relative flex items-center justify-center">
+            <span className="mw-f9-welcome-ring absolute w-24 h-24 rounded-full border border-sky-400/65" />
+            <div className="mw-f9-welcome-logo relative w-[74px] h-[74px] rounded-2xl overflow-hidden border border-sky-300/60 shadow-[0_14px_44px_rgba(56,189,248,0.45)] bg-[#0b152b] flex items-center justify-center">
+              <img src="./icon.png" alt="Moonweel" className="w-full h-full object-cover" />
+            </div>
           </div>
-          <span className="font-extrabold text-[13px] tracking-wider uppercase text-white">MOONWEEL</span>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-accent/15 border border-accent/40 text-accent shrink-0">
-            Hızlı Panel v{appVersion}
-          </span>
-          {tweaks?.bridgeLive ? (
-            <span
-              data-testid="bridge-status-pill"
-              title="Moonweel Live Bridge bağlı — değişiklikler oyuna ~0.2 sn'de canlı uygulanır"
-              className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 inline-flex items-center gap-1 shrink-0"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mw-live-dot" />
-              Canlı
-            </span>
-          ) : gameRunning ? (
-            <span
-              data-testid="bridge-status-pill"
-              title="Bu oyun oturumu canlı köprü olmadan başlatılmış; anlık F9 için Minecraft'ı 1 kez kapatıp açın"
-              className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-300 inline-flex items-center gap-1 shrink-0"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-              Yeniden Başlat
-            </span>
-          ) : null}
-          {profile && (
-            <span className="text-[11px] text-slate-400 truncate hidden sm:inline">
-              {profile.name} · {loaderLabel(profile.loader)} {profile.mcVersion}
-            </span>
-          )}
+          <div className="mw-f9-welcome-text mt-4 text-center px-6">
+            <div className="text-[10px] font-extrabold tracking-[0.28em] uppercase text-sky-300/90">
+              MOONWEEL CLIENT · v{appVersion}
+            </div>
+            <div className="mt-1 text-[23px] font-black tracking-tight bg-gradient-to-r from-white via-sky-100 to-sky-300 bg-clip-text text-transparent">
+              Hoş geldin, {playerName}
+            </div>
+          </div>
+          <div className="mw-f9-welcome-bar mt-3 h-[2px] w-28 rounded-full bg-gradient-to-r from-transparent via-sky-400 to-transparent" />
+        </div>
+      )}
+
+      {/* Sleek Left Navigation Rail (192px) */}
+      <aside className="w-[192px] shrink-0 bg-rail/95 border-r border-borderSubtle flex flex-col justify-between p-3">
+        <div className="space-y-3">
+          {/* Draggable Brand Mark */}
+          <div className="titlebar-drag flex items-center gap-2.5 px-1 pt-0.5">
+            <div className="w-9 h-9 rounded-xl overflow-hidden border border-accent/45 shadow-[0_6px_18px_rgba(56,189,248,0.28)] shrink-0 bg-[#0b152b]">
+              <img src="./icon.png" alt="Moonweel" className="w-full h-full object-cover" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-black text-[13.5px] tracking-wider uppercase text-white leading-none">
+                MOONWEEL
+              </div>
+              <div className="text-[10px] font-semibold text-slate-400 mt-1 leading-none">
+                Hızlı Panel · v{appVersion}
+              </div>
+            </div>
+          </div>
+
+          {/* Personalized Player & Live Status Pill */}
+          <div className="rounded-xl bg-surface/85 border border-borderSubtle px-2.5 py-2 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[9.5px] font-semibold text-slate-400 leading-none">Hoş geldin</div>
+              <div className="text-[12px] font-extrabold text-white truncate mt-1 leading-tight" title={playerName}>
+                {playerName}
+              </div>
+            </div>
+            {tweaks?.bridgeLive ? (
+              <span
+                data-testid="bridge-status-pill"
+                title="Canlı köprü bağlı — değişiklikler oyuna anında uygulanır"
+                className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/18 border border-emerald-400/45 text-emerald-300 inline-flex items-center gap-1 shrink-0"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mw-live-dot" />
+                Canlı
+              </span>
+            ) : gameRunning ? (
+              <span
+                data-testid="bridge-status-pill"
+                title="Anlık F9 için Minecraft'ı 1 kez kapatıp açın"
+                className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/18 border border-amber-400/45 text-amber-300 shrink-0"
+              >
+                Yenile
+              </span>
+            ) : null}
+          </div>
+
+          {/* Clean Vertical Navigation */}
+          <nav className="space-y-1 pt-0.5" aria-label="Hızlı panel sekmeleri">
+            {navItems.map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  data-testid={`overlay-tab-${t.id}`}
+                  onClick={() => setTab(t.id)}
+                  className={`relative w-full h-9 px-3 rounded-xl text-[12px] font-semibold flex items-center justify-between gap-2 transition-all duration-150 ${
+                    active
+                      ? 'bg-accent/18 text-white border border-accent/45 shadow-[0_4px_14px_rgba(56,189,248,0.16)] translate-x-[2px]'
+                      : 'text-slate-300 border border-transparent hover:bg-surfaceHover/80 hover:text-white'
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent" />
+                  )}
+                  <span className={`flex items-center gap-2.5 min-w-0 ${active ? 'text-accent' : ''}`}>
+                    {t.icon}
+                    <span className={`truncate ${active ? 'text-white font-bold' : ''}`}>{t.label}</span>
+                  </span>
+                  {t.liveDot ? (
+                    <span className="w-2 h-2 rounded-full bg-[#1db954] mw-live-dot shadow-[0_0_8px_#1db954] shrink-0" />
+                  ) : t.badge ? (
+                    <span
+                      className={`text-[9.5px] font-bold px-1.5 py-px rounded-md tabular-nums shrink-0 ${
+                        active ? 'bg-accent/25 text-accent' : 'bg-surface text-slate-400'
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        <div className="titlebar-no-drag flex items-center gap-1.5 shrink-0">
-          {tweaks && tweaks.fullscreen && (!tweaks.cwbInstalled || tweaks.cwbExclusive) && profile && (
-            <button
-              type="button"
-              disabled={fixingBorderless}
-              onClick={async () => {
-                setFixingBorderless(true);
-                const r = await window.moonweel.enableBorderlessFullscreen(profile.id).catch(() => null);
-                setFixingBorderless(false);
-                if (r?.ok) {
-                  setTweaks(r.tweaks);
-                  flash(
-                    r.installedMod
-                      ? 'Çerçevesiz tam ekran kuruldu — sonraki açılışta F9 oyun üstünde açılır.'
-                      : 'Çerçevesiz mod ayarlandı — oyunda F11 ile yenile.'
-                  );
-                }
-              }}
-              title="Tam ekranda F9 masaüstüne atıyorsa çerçevesiz tam ekrana (Cubes Without Borders) geçir"
-              className="h-7 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 text-[10.5px] font-bold flex items-center gap-1 transition-colors"
-            >
-              {fixingBorderless ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-              Çerçevesiz Düzelt
-            </button>
-          )}
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-200 bg-surface border border-borderSubtle px-2.5 py-0.5 rounded-full tabular-nums">
-            <Radio className="w-3 h-3 text-emerald-400" />
-            {players}
-          </span>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-surface border border-borderSubtle text-slate-300">
-            {hotkeyLabel !== 'off' ? `${hotkeyLabel} / ESC` : 'ESC'}
-          </span>
+        {/* Bottom Actions */}
+        <div className="space-y-2 pt-2 border-t border-borderSubtle/70">
+          <div className="flex items-center justify-between px-1 text-[10.5px] text-slate-400">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200 tabular-nums">
+              <Radio className="w-3 h-3 text-emerald-400" />
+              {players} aktif
+            </span>
+            <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-surface border border-borderSubtle text-slate-300">
+              {hotkeyLabel !== 'off' ? hotkeyLabel : 'ESC'}
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => window.moonweel.openMainFromOverlay('home')}
-            className="h-7 px-2.5 rounded-lg bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent text-[11px] font-bold flex items-center gap-1 transition-colors"
+            className="w-full h-8 px-2.5 rounded-xl bg-accent/14 hover:bg-accent/24 border border-accent/38 text-accent text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition-colors"
           >
-            <ExternalLink className="w-3 h-3" />
+            <ExternalLink className="w-3.5 h-3.5" />
             Tam Launcher
           </button>
-          <button
-            type="button"
-            onClick={() => window.moonweel.hideOverlay()}
-            title="Kapat (ESC)"
-            className="w-7 h-7 rounded-lg bg-surface hover:bg-rose-600/85 border border-borderSubtle text-slate-300 hover:text-white flex items-center justify-center transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
         </div>
-      </header>
+      </aside>
 
-      {/* Segmented Navigation Bar (42px) */}
-      <nav className="h-[42px] px-3.5 flex items-center justify-between gap-2 shrink-0 border-b border-borderSubtle/70 bg-panel/70">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          {(
-            [
-              { id: 'sky', label: 'Gökyüzü Stüdyosu', icon: <CloudSun className="w-3.5 h-3.5" />, badge: '6' },
-              { id: 'fps', label: 'FPS & Grafik', icon: <Zap className="w-3.5 h-3.5" /> },
-              {
-                id: 'music',
-                label: 'Müzik',
-                icon: <SpotifyGlyph className={`w-3.5 h-3.5 ${media?.hasSession && media?.status === 'playing' ? 'text-[#1db954]' : ''}`} />,
-                liveDot: Boolean(media?.hasSession && media?.status === 'playing')
-              },
-              { id: 'addons', label: 'Eklentiler', icon: <Puzzle className="w-3.5 h-3.5" /> },
-              { id: 'mods', label: `Modlarım (${items.length})`, icon: <Box className="w-3.5 h-3.5" /> },
-              { id: 'quick', label: 'Hızlı Erişim', icon: <Gamepad2 className="w-3.5 h-3.5" /> }
-            ] as { id: OverlayTab; label: string; icon: React.ReactNode; badge?: string; liveDot?: boolean }[]
-          ).map((t) => (
+      {/* Right Clean Content Workspace */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Minimal Draggable Section Header (48px) */}
+        <header className="titlebar-drag h-12 px-4 border-b border-borderSubtle/75 bg-panel/45 flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <h1 className="text-[14px] font-extrabold text-white leading-tight tracking-tight truncate">
+              {tabMeta[tab].title}
+            </h1>
+            <p className="text-[10.5px] text-slate-400 leading-tight truncate mt-0.5">
+              {tabMeta[tab].subtitle}
+            </p>
+          </div>
+
+          <div className="titlebar-no-drag flex items-center gap-2 shrink-0">
+            {notice && (
+              <span
+                key={notice}
+                data-testid="overlay-notice"
+                className="mw-chip-in text-[10.5px] font-semibold text-accent bg-accent/12 border border-accent/35 px-2.5 py-1 rounded-full truncate max-w-[260px]"
+              >
+                {notice}
+              </span>
+            )}
+            {tweaks && tweaks.fullscreen && (!tweaks.cwbInstalled || tweaks.cwbExclusive) && profile && (
+              <button
+                type="button"
+                disabled={fixingBorderless}
+                onClick={async () => {
+                  setFixingBorderless(true);
+                  const r = await window.moonweel.enableBorderlessFullscreen(profile.id).catch(() => null);
+                  setFixingBorderless(false);
+                  if (r?.ok) {
+                    setTweaks(r.tweaks);
+                    flash(
+                      r.installedMod
+                        ? 'Çerçevesiz tam ekran kuruldu — sonraki açılışta F9 oyun üstünde açılır.'
+                        : 'Çerçevesiz mod ayarlandı — oyunda F11 ile yenile.'
+                    );
+                  }
+                }}
+                title="Tam ekranda F9 masaüstüne atıyorsa çerçevesiz tam ekrana geçir"
+                className="h-7 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 text-[10.5px] font-bold flex items-center gap-1 transition-colors"
+              >
+                {fixingBorderless ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                Çerçevesiz Düzelt
+              </button>
+            )}
             <button
-              key={t.id}
               type="button"
-              data-testid={`overlay-tab-${t.id}`}
-              onClick={() => setTab(t.id)}
-              className={`h-[30px] px-2.5 rounded-lg text-[11.5px] font-semibold flex items-center gap-1.5 border transition-colors shrink-0 ${
-                tab === t.id
-                  ? 'bg-accent/20 border-accent/55 text-accent shadow-sm'
-                  : 'bg-surface/65 border-borderSubtle text-slate-300 hover:bg-surfaceHover'
-              }`}
+              onClick={() => window.moonweel.hideOverlay()}
+              title="Kapat (ESC)"
+              className="w-7 h-7 rounded-lg bg-surface/85 hover:bg-rose-600/85 border border-borderSubtle text-slate-300 hover:text-white flex items-center justify-center transition-colors"
             >
-              {t.icon}
-              {t.label}
-              {t.badge && (
-                <span className="text-[9.5px] font-extrabold px-1.5 py-px rounded-full bg-accent/25 text-accent leading-tight">
-                  {t.badge}
-                </span>
-              )}
-              {t.liveDot && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#1db954] mw-live-dot shadow-[0_0_6px_#1db954]" />
-              )}
+              <X className="w-3.5 h-3.5" />
             </button>
-          ))}
-        </div>
+          </div>
+        </header>
 
-        {notice && (
-          <span
-            key={notice}
-            data-testid="overlay-notice"
-            className="mw-chip-in text-[11px] font-semibold text-accent bg-accent/10 border border-accent/30 px-2.5 py-0.5 rounded-full truncate max-w-[275px]"
-          >
-            {notice}
-          </span>
-        )}
-      </nav>
-
-      {/* Main Content */}
-      <main data-testid="overlay-main" className="flex-1 overflow-y-auto p-3">
-        <div key={tab} className="mw-tab-enter">
+        {/* Main Scrollable Area */}
+        <main data-testid="overlay-main" className="flex-1 overflow-y-auto px-4 py-3">
+          <div key={tab} className="mw-tab-enter">
         {/* TAB 1: MOONWEEL GÖKYÜZÜ STÜDYOSU */}
         {tab === 'sky' && (
-          <div className="space-y-2.5">
-            {/* Active Sky Banner + Instant F3+T Hint */}
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-surface border border-borderSubtle px-3 py-1.5">
+          <div className="space-y-3">
+            {/* Clean Active Sky Strip */}
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-surface/80 border border-borderSubtle px-3 py-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
-                <span className="text-[11.5px] text-slate-300 shrink-0">Aktif Gökyüzü:</span>
+                <span className="text-[11px] text-slate-400 shrink-0">Aktif:</span>
                 <span data-testid="active-sky-label" className="text-[12px] font-extrabold text-white truncate">
                   {activeSky ? activeSky.name : 'Varsayılan Minecraft'}
                 </span>
@@ -679,20 +786,19 @@ export const OverlayView: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <span
-                  className={`text-[10.5px] px-2 py-0.5 rounded-md border transition-colors ${
+                  className={`text-[10px] px-2 py-0.5 rounded-full border ${
                     tweaks?.bridgeLive || skyAppliedHint
-                      ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300 font-bold'
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300 font-semibold'
                       : 'bg-inputBg border-borderSubtle text-slate-300'
                   }`}
                 >
                   {tweaks?.bridgeLive ? (
-                    'Otomatik Canlı Geçiş ✓'
+                    'Canlı Geçiş ✓'
                   ) : (
                     <>
-                      Canlı yenile: <kbd className="font-mono font-extrabold text-white">F3</kbd> +{' '}
-                      <kbd className="font-mono font-extrabold text-white">T</kbd>
+                      Yenile: <kbd className="font-mono font-bold text-white">F3+T</kbd>
                     </>
                   )}
                 </span>
@@ -701,7 +807,7 @@ export const OverlayView: React.FC = () => {
                   data-testid="sky-reset-btn"
                   disabled={!activeSky || applyingSkyId !== null}
                   onClick={() => handleSelectSky(null)}
-                  className="h-6 px-2 rounded-md bg-inputBg hover:bg-surfaceHover border border-borderSubtle text-[10.5px] font-semibold text-slate-200 inline-flex items-center gap-1 disabled:opacity-40 transition-colors"
+                  className="h-6 px-2.5 rounded-lg bg-inputBg hover:bg-surfaceHover border border-borderSubtle text-[10.5px] font-semibold text-slate-200 inline-flex items-center gap-1 disabled:opacity-40 transition-colors"
                 >
                   {applyingSkyId === '__vanilla__' ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -753,7 +859,7 @@ export const OverlayView: React.FC = () => {
                             : {})
                         } as React.CSSProperties
                       }
-                      className={`mw-sky-card mw-stagger mw-hover-lift mw-card-glare group relative h-[116px] rounded-xl overflow-hidden border text-left disabled:cursor-wait ${
+                      className={`mw-sky-card mw-stagger mw-hover-lift mw-card-glare group relative h-[132px] rounded-2xl overflow-hidden border text-left disabled:cursor-wait ${
                         selected ? 'border-accent' : 'border-borderSubtle hover:border-accent/65'
                       }`}
                     >
@@ -814,20 +920,26 @@ export const OverlayView: React.FC = () => {
             {tweaks && (
               <div className="grid grid-cols-12 gap-2.5">
                 {/* Time & Weather Changer (7 cols) */}
-                <div className="col-span-7 rounded-xl bg-surface border border-borderSubtle p-2.5 space-y-2">
+                <div className="col-span-7 rounded-2xl bg-surface/85 border border-borderSubtle p-3 flex flex-col justify-between gap-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11.5px] font-bold text-white inline-flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-accent" />
-                      İstemci Saati & Hava (Time Changer)
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Clock className="w-3.5 h-3.5 text-accent shrink-0" />
+                      <span className="text-[12px] font-bold text-white truncate">Saat &amp; Hava</span>
+                      <span
+                        title="Yalnızca senin ekranında değişir; sunucuyu veya diğer oyuncuları etkilemez."
+                        className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 shrink-0"
+                      >
+                        Sadece sende
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
                         window.moonweel.copyText(activeTimePreset.cmd);
                         flash(`Komut kopyalandı: ${activeTimePreset.cmd}`);
                       }}
-                      title="Sohbete yapıştırıp oyunu kapatmadan anında uygula"
-                      className="text-[10px] font-mono text-accent bg-accent/10 hover:bg-accent/20 border border-accent/30 px-2 py-0.5 rounded-md inline-flex items-center gap-1 transition-colors"
+                      title="Sohbet komutunu kopyala"
+                      className="text-[9.5px] font-mono text-slate-300 hover:text-accent bg-inputBg hover:bg-accent/15 border border-borderSubtle hover:border-accent/35 px-2 py-0.5 rounded-md inline-flex items-center gap-1 transition-colors shrink-0"
                     >
                       <Copy className="w-2.5 h-2.5" />
                       {activeTimePreset.cmd}
@@ -844,13 +956,15 @@ export const OverlayView: React.FC = () => {
                           onClick={() =>
                             patchTweaks(
                               tp.enabled ? { timeEnabled: true, clientTime: tp.ticks } : { timeEnabled: false },
-                              `Saat: ${tp.label} (anlık: ${tp.cmd})`
+                              tp.enabled
+                                ? `Saat sabitlendi: ${tp.label} (yalnızca sende · gökyüzü dönüşü duraklar)`
+                                : 'Saat sunucu akışına döndü — gökyüzü hareketi aktif'
                             )
                           }
-                          className={`flex-1 h-7 rounded-lg text-[10.5px] font-semibold border transition-colors ${
+                          className={`flex-1 h-7 rounded-lg text-[10.5px] font-semibold border transition-all ${
                             on
-                              ? 'bg-accent/20 border-accent text-accent font-bold'
-                              : 'bg-inputBg border-borderSubtle text-slate-300 hover:bg-surfaceHover'
+                              ? 'bg-accent/22 border-accent text-white font-bold shadow-[0_2px_10px_rgba(56,189,248,0.22)]'
+                              : 'bg-inputBg border-borderSubtle text-slate-300 hover:bg-surfaceHover hover:text-white'
                           }`}
                         >
                           {tp.label}
@@ -872,13 +986,13 @@ export const OverlayView: React.FC = () => {
                           onClick={() =>
                             patchTweaks(
                               wp.enabled ? { weatherEnabled: true, clientWeather: wp.value } : { weatherEnabled: false },
-                              `Hava: ${wp.label} (anlık: ${wp.cmd})`
+                              `Hava: ${wp.label} (yalnızca sende)`
                             )
                           }
-                          className={`flex-1 h-[26px] rounded-lg text-[10.5px] font-semibold border transition-colors ${
+                          className={`flex-1 h-7 rounded-lg text-[10.5px] font-semibold border transition-all ${
                             on
-                              ? 'bg-accent/20 border-accent text-accent font-bold'
-                              : 'bg-inputBg border-borderSubtle text-slate-300 hover:bg-surfaceHover'
+                              ? 'bg-accent/22 border-accent text-white font-bold'
+                              : 'bg-inputBg border-borderSubtle text-slate-300 hover:bg-surfaceHover hover:text-white'
                           }`}
                         >
                           {wp.label}
@@ -887,13 +1001,28 @@ export const OverlayView: React.FC = () => {
                     })}
                   </div>
 
-                  <div className="text-[10px] text-slate-400 truncate">
-                    Kayıtlı saat sonraki açılışta uygulanır; oyun içindeyken sohbete <span className="font-mono text-slate-300">/ctime</span> veya <span className="font-mono text-slate-300">/cweather</span> yaz.
-                  </div>
+                  {tweaks.timeEnabled ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-amber-500/12 border border-amber-400/30 px-2.5 py-1 text-[10px] text-amber-200">
+                      <span className="truncate">Saat sabitken gökyüzü dönüşü durur.</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patchTweaks({ timeEnabled: false }, 'Saat sunucu akışına döndü — gökyüzü hareketi aktif')
+                        }
+                        className="font-bold text-amber-100 underline underline-offset-2 hover:text-white shrink-0"
+                      >
+                        Akışı Başlat
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-slate-400 truncate">
+                      Sunucuyu ve diğer oyuncuları etkilemez · gökyüzü animasyonu canlı akıyor.
+                    </div>
+                  )}
                 </div>
 
                 {/* Atmosphere & Skyboxify Toggles (5 cols) */}
-                <div className="col-span-5 rounded-xl bg-surface border border-borderSubtle p-2.5 flex flex-col justify-between">
+                <div className="col-span-5 rounded-2xl bg-surface/85 border border-borderSubtle p-3 flex flex-col justify-between">
                   <div className="text-[11.5px] font-bold text-white mb-1.5 inline-flex items-center gap-1.5">
                     <CloudSun className="w-3.5 h-3.5 text-sky-400" />
                     Atmosfer & Skyboxify
@@ -927,7 +1056,7 @@ export const OverlayView: React.FC = () => {
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  { id: 'ultra-fps', label: 'Ultra FPS (PvP)', sub: '10 chunk · minimal parçacık · sis kapalı', icon: <Zap className="w-3.5 h-3.5 text-accent" /> },
+                  { id: 'ultra-fps', label: 'Ultra FPS (PvP)', sub: '8 chunk · V-Sync kapalı · sis kapalı', icon: <Zap className="w-3.5 h-3.5 text-accent" /> },
                   { id: 'balanced', label: 'Dengeli SMP', sub: '12 chunk · hızlı bulutlar · akıcı oyun', icon: <Sparkles className="w-3.5 h-3.5 text-sky-400" /> },
                   { id: 'sky-visual', label: 'Gökyüzü & Görsel', sub: '16 chunk · HD gökyüzü · sissiz ufuk', icon: <CloudSun className="w-3.5 h-3.5 text-amber-400" /> }
                 ] as const
@@ -1361,9 +1490,12 @@ export const OverlayView: React.FC = () => {
             </button>
           </div>
         ) : (
-          <span className="text-slate-500 font-mono shrink-0">/ctime · /cweather</span>
+          <span className="text-slate-500 font-mono shrink-0">
+            {profile ? `${loaderLabel(profile.loader)} ${profile.mcVersion}` : '/ctime · /cweather'}
+          </span>
         )}
       </footer>
+      </div>
     </div>
   );
 };

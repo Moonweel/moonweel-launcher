@@ -196,8 +196,8 @@ function toggleOverlayWindow(forceShow?: boolean): boolean {
     }
     const disp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const { x, y, width, height } = disp.workArea;
-    const w = Math.min(960, width - 28);
-    const h = Math.min(620, height - 28);
+    const w = Math.min(1020, width - 24);
+    const h = Math.min(646, height - 24);
     overlayWindow.setBounds({
       x: Math.round(x + (width - w) / 2),
       y: Math.round(y + (height - h) / 2),
@@ -222,8 +222,8 @@ function toggleOverlayWindow(forceShow?: boolean): boolean {
   if (forceShow === false) return false;
   const disp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const { x, y, width, height } = disp.workArea;
-  const w = Math.min(960, width - 28);
-  const h = Math.min(620, height - 28);
+  const w = Math.min(1020, width - 24);
+  const h = Math.min(646, height - 24);
   overlayWindow = new BrowserWindow({
     x: Math.round(x + (width - w) / 2),
     y: Math.round(y + (height - h) / 2),
