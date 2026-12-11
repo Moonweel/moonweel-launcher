@@ -468,7 +468,10 @@ function pushNativeMediaSnapshot(snap: any, force = false): void {
 
 function syncNativeMediaPump(): void {
   const dirs = getNativeBridgeInstanceDirs();
-  const anyHudOn = Boolean(config?.settings?.musicHudEnabled) || config?.settings?.musicLyricsEnabled !== false;
+  const anyHudOn =
+    Boolean(config?.settings?.musicHudEnabled) ||
+    config?.settings?.musicLyricsEnabled !== false ||
+    isNativeClientMenuRunning();
   if (dirs.length === 0) {
     if (nativeMediaTimer) {
       clearInterval(nativeMediaTimer);
@@ -691,6 +694,156 @@ async function pollSocialState(force = false): Promise<void> {
 
 let chatOutboxTimer: NodeJS.Timeout | null = null;
 let chatOutboxBusy = false;
+let clientActionBusy = false;
+const downloadedSkyThumbCache = new Set<string>();
+
+async function syncNativeSkyBridgeForDir(instanceDir: string, forceCatalog = false): Promise<void> {
+  try {
+    const catalog = await fetchSkyCatalog(APP_VERSION, forceCatalog);
+    if (!Array.isArray(catalog) || catalog.length === 0) return;
+    const tw = readGameTweaks(instanceDir);
+    const cfgDir = path.join(instanceDir, 'config');
+    const thumbsDir = path.join(cfgDir, 'moonweel-sky-thumbs');
+    fs.mkdirSync(thumbsDir, { recursive: true });
+
+    const payload = JSON.stringify({
+      active: tw.activeSkyFilename || '',
+      skyboxifySmooth: tw.skyboxifySmooth !== false,
+      skyboxifySunMoon: tw.skyboxifySunMoon !== false,
+      skyFog: Boolean(tw.skyFog),
+      skies: catalog.map((s) => ({
+        id: s.id,
+        name: s.name,
+        tag: s.tag,
+        filename: s.filename,
+        thumb: `${s.id}.png`,
+        accent: s.accent || '#38bdf8'
+      }))
+    });
+    writeFileAtomicSafe(path.join(cfgDir, 'moonweel-skies.json'), payload);
+
+    // Download & resize compact 192x96 PNG thumbnails in the background for crisp zero-lag GPU rendering inside F9
+    for (const s of catalog) {
+      const dst = path.join(thumbsDir, `${s.id}.png`);
+      const cacheKey = `${dst}::${s.thumbUrl}`;
+      if (downloadedSkyThumbCache.has(cacheKey) && fs.existsSync(dst)) continue;
+      if (fs.existsSync(dst) && !forceCatalog) {
+        downloadedSkyThumbCache.add(cacheKey);
+        continue;
+      }
+      try {
+        const res = await fetch(s.thumbUrl, {
+          headers: { 'User-Agent': `MoonweelLauncher/${APP_VERSION}` }
+        });
+        if (!res.ok) continue;
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length < 32) continue;
+        const img = nativeImage.createFromBuffer(buf);
+        const pngOut = !img.isEmpty() ? img.resize({ width: 192, height: 96, quality: 'good' }).toPNG() : buf;
+        writeFileAtomicSafe(dst, pngOut);
+        downloadedSkyThumbCache.add(cacheKey);
+      } catch {}
+    }
+  } catch {}
+}
+
+function syncNativeSkyBridgeAll(forceCatalog = false): void {
+  if (process.env.MOONWEEL_CAPTURE_PATH) return;
+  const dirs = Array.from(new Set(getRunningInstances().map((r) => getInstanceDir(r.profileId))));
+  for (const dir of dirs) {
+    syncNativeSkyBridgeForDir(dir, forceCatalog).catch(() => {});
+  }
+}
+
+async function drainNativeClientActions(): Promise<void> {
+  if (clientActionBusy || process.env.MOONWEEL_CAPTURE_PATH) return;
+  const running = getRunningInstances();
+  if (running.length === 0) return;
+  clientActionBusy = true;
+  try {
+    for (const r of running) {
+      const instanceDir = getInstanceDir(r.profileId);
+      const actPath = path.join(instanceDir, 'config', 'moonweel-client-action.json');
+      if (!fs.existsSync(actPath)) continue;
+      let raw = '';
+      try {
+        raw = fs.readFileSync(actPath, 'utf8');
+        fs.unlinkSync(actPath);
+      } catch {
+        continue;
+      }
+      if (!raw.trim()) continue;
+      let act: any = null;
+      try {
+        act = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      const type = String(act?.type || '');
+      if (type === 'applySky') {
+        const skyId = String(act?.skyId || '').trim();
+        try {
+          await applyCustomSkyPack(instanceDir, skyId || null, APP_VERSION);
+          await syncNativeSkyBridgeForDir(instanceDir, false);
+        } catch {}
+      } else if (type === 'mediaCommand') {
+        const cmd = String(act?.cmd || '');
+        if (cmd === 'prev' || cmd === 'playpause' || cmd === 'next') {
+          try {
+            await runMediaCommand(cmd as 'prev' | 'playpause' | 'next');
+            setTimeout(async () => {
+              try {
+                const snap = await getMediaState(Boolean(config?.settings?.musicSpotifyOnly));
+                if (snap) broadcastMediaUpdate(snap);
+              } catch {}
+            }, 220);
+          } catch {}
+        }
+      } else if (type === 'updateSettings' && act?.settings && typeof act.settings === 'object') {
+        const s = act.settings;
+        let touched = false;
+        let mediaTouched = false;
+        let socialTouched = false;
+        if (typeof s.musicHudEnabled === 'boolean') { config.settings.musicHudEnabled = s.musicHudEnabled; touched = mediaTouched = true; }
+        if (typeof s.musicHudCorner === 'string' && ['top-right', 'top-left', 'bottom-left', 'bottom-right'].includes(s.musicHudCorner)) {
+          config.settings.musicHudCorner = s.musicHudCorner as any;
+          touched = mediaTouched = true;
+        }
+        if (typeof s.musicLyricsEnabled === 'boolean') { config.settings.musicLyricsEnabled = s.musicLyricsEnabled; touched = mediaTouched = true; }
+        if (s.musicLyricsMode === '3d' || s.musicLyricsMode === '2d') { config.settings.musicLyricsMode = s.musicLyricsMode; touched = mediaTouched = true; }
+        if (typeof s.musicLyricsPosition === 'string' && ['side', 'front', 'sky', 'top', 'mid', 'bottom'].includes(s.musicLyricsPosition)) {
+          config.settings.musicLyricsPosition = s.musicLyricsPosition as any;
+          touched = mediaTouched = true;
+        }
+        if (typeof s.musicLyricsOffsetMs === 'number' && Number.isFinite(s.musicLyricsOffsetMs)) {
+          config.settings.musicLyricsOffsetMs = Math.max(-3000, Math.min(3000, Math.round(s.musicLyricsOffsetMs)));
+          touched = mediaTouched = true;
+        }
+        if (typeof s.winterSnowInGame === 'boolean') { config.settings.winterSnowInGame = s.winterSnowInGame; touched = socialTouched = true; }
+        if (typeof s.socialTabBadge === 'boolean') { config.settings.socialTabBadge = s.socialTabBadge; touched = socialTouched = true; }
+        if (typeof s.socialSelfNametag === 'boolean') { config.settings.socialSelfNametag = s.socialSelfNametag; touched = socialTouched = true; }
+        if (typeof s.socialChatEcho === 'boolean') { config.settings.socialChatEcho = s.socialChatEcho; touched = socialTouched = true; }
+        if (touched) {
+          saveConfigSoon(config);
+          if (mediaTouched) {
+            syncNativeMediaPump();
+            pushNativeMediaSnapshot(lastNativeSnap, true);
+          }
+          if (socialTouched) {
+            writeSocialBridgeFiles(true);
+          }
+          emitState();
+        }
+      } else if (type === 'openScreenshots') {
+        const ssDir = path.join(instanceDir, 'screenshots');
+        fs.mkdirSync(ssDir, { recursive: true });
+        shell.openPath(ssDir).catch(() => {});
+      }
+    }
+  } finally {
+    clientActionBusy = false;
+  }
+}
 
 async function drainNativeChatOutbox(): Promise<void> {
   if (chatOutboxBusy || process.env.MOONWEEL_CAPTURE_PATH) return;
@@ -758,7 +911,8 @@ function syncSocialBridgePump(): void {
     if (!chatOutboxTimer) {
       chatOutboxTimer = setInterval(() => {
         drainNativeChatOutbox().catch(() => {});
-      }, 900);
+        drainNativeClientActions().catch(() => {});
+      }, 350);
     }
   } else if (chatOutboxTimer) {
     clearInterval(chatOutboxTimer);
@@ -777,7 +931,8 @@ function syncSocialBridgePump(): void {
   if (hasRunning && !chatOutboxTimer) {
     chatOutboxTimer = setInterval(() => {
       drainNativeChatOutbox().catch(() => {});
-    }, 900);
+      drainNativeClientActions().catch(() => {});
+    }, 350);
   }
 }
 
@@ -1258,6 +1413,7 @@ function emitState() {
     }
     registerOverlayHotkey();
     syncNativeMediaPump();
+    if (isRunning) syncNativeSkyBridgeAll(true);
     syncHudFocusWatcher();
     syncMusicHudWindow();
     syncLyricsHudWindow();

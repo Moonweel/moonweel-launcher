@@ -384,6 +384,73 @@ final class MoonweelNativeOverlay {
         }
     }
 
+    static final class UiMediaView {
+        final boolean hasTrack;
+        final boolean playing;
+        final String title;
+        final String artist;
+        final String appLabel;
+        final int accentRgb;
+        final long livePosMs;
+        final long durationMs;
+        final boolean hudEnabled;
+        final String hudCorner;
+        final boolean lyricsEnabled;
+        final String lyricsMode;
+        final String lyricsPos;
+        final long lyricsOffsetMs;
+        final boolean hasLyrics;
+
+        UiMediaView(boolean hasTrack, boolean playing, String title, String artist, String appLabel, int accentRgb,
+                    long livePosMs, long durationMs, boolean hudEnabled, String hudCorner,
+                    boolean lyricsEnabled, String lyricsMode, String lyricsPos, long lyricsOffsetMs, boolean hasLyrics) {
+            this.hasTrack = hasTrack;
+            this.playing = playing;
+            this.title = title;
+            this.artist = artist;
+            this.appLabel = appLabel;
+            this.accentRgb = accentRgb;
+            this.livePosMs = livePosMs;
+            this.durationMs = durationMs;
+            this.hudEnabled = hudEnabled;
+            this.hudCorner = hudCorner;
+            this.lyricsEnabled = lyricsEnabled;
+            this.lyricsMode = lyricsMode;
+            this.lyricsPos = lyricsPos;
+            this.lyricsOffsetMs = lyricsOffsetMs;
+            this.hasLyrics = hasLyrics;
+        }
+    }
+
+    static UiMediaView getUiMediaView(class_310 mc) {
+        if (mc != null) {
+            try { syncAlbumArtTexture(mc); } catch (Throwable ignored) {}
+        }
+        MediaSnapshot s = current;
+        if (s == null) {
+            return new UiMediaView(false, false, "", "", "Spotify", 0x1DB954, 0L, 0L, true, "top-right", true, "3d", "side", 0L, false);
+        }
+        long now = System.currentTimeMillis();
+        return new UiMediaView(
+                s.hasTrack, s.playing, s.title, s.artist, s.appLabel, brightenIfDark(s.accentRgb),
+                s.livePosMs(now), s.durationMs, s.hudEnabled, s.hudCorner,
+                s.lyricsEnabled, s.lyricsMode, s.lyricsPos, s.lyricsOffsetMs,
+                s.lines != null && s.lines.length > 0
+        );
+    }
+
+    static boolean hasAlbumArtTexture() {
+        return hasArtTexture;
+    }
+
+    static class_2960 getAlbumArtTexId() {
+        return ART_TEX_ID;
+    }
+
+    static String formatClockPublic(long sec) {
+        return formatClockSec(sec);
+    }
+
     // ==================== 3D IN-WORLD FLOATING LYRICS ====================
     private static void onRenderWorld(WorldRenderContext ctx) {
         MediaSnapshot snap = current;

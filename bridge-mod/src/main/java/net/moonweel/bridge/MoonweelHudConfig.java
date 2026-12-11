@@ -65,13 +65,13 @@ public final class MoonweelHudConfig {
     public static void initDefaults() {
         widgets.clear();
         widgets.put("fps", new WidgetSlot("fps", "FPS & Ping", true, 0.012f, 0.018f, 1.0f, STYLE_GLASS));
-        widgets.put("cps", new WidgetSlot("cps", "CPS Sayaci", true, 0.012f, 0.068f, 1.0f, STYLE_GLASS));
+        widgets.put("cps", new WidgetSlot("cps", "CPS Sayacı", true, 0.012f, 0.068f, 1.0f, STYLE_GLASS));
         widgets.put("sprint", new WidgetSlot("sprint", "Toggle Sprint", true, 0.012f, 0.118f, 0.95f, STYLE_GLASS));
         widgets.put("coords", new WidgetSlot("coords", "Koordinat", false, 0.012f, 0.168f, 0.95f, STYLE_GLASS));
         widgets.put("keystrokes", new WidgetSlot("keystrokes", "Keystrokes", false, 0.012f, 0.235f, 1.0f, STYLE_GLASS));
         widgets.put("pvp", new WidgetSlot("pvp", "Totem & Pearl", true, 0.500f, 0.805f, 1.0f, STYLE_GLASS));
-        widgets.put("armor", new WidgetSlot("armor", "Zirh HUD", true, 0.925f, 0.640f, 1.0f, STYLE_GLASS));
-        widgets.put("potions", new WidgetSlot("potions", "Iksir Sureleri", true, 0.012f, 0.480f, 0.95f, STYLE_GLASS));
+        widgets.put("armor", new WidgetSlot("armor", "Zırh HUD", true, 0.925f, 0.640f, 1.0f, STYLE_GLASS));
+        widgets.put("potions", new WidgetSlot("potions", "İksir Süreleri", true, 0.012f, 0.480f, 0.95f, STYLE_GLASS));
     }
 
     public static void resetLayout() {

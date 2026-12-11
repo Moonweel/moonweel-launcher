@@ -486,7 +486,7 @@ public final class MoonweelPvpRuntime {
         if (!ed && !MoonweelHudConfig.toggleSprint) return;
 
         boolean active = sprintLatched && MoonweelHudConfig.toggleSprint;
-        String label = active ? "Kosu: ACIK" : "Kosu: KAPALI";
+        String label = active ? "Koşu: AÇIK" : "Koşu: KAPALI";
         int baseW = font.method_1727(label) + 18;
         int baseH = 17;
 

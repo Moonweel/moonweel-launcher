@@ -104,13 +104,13 @@ public final class MoonweelHudEditorScreen extends class_437 {
         MoonweelPvpRuntime.fillRounded(ctx, bx, by, barW, barH, R6, 0xEA08101E);
         MoonweelPvpRuntime.drawRoundedBorder(ctx, bx, by, barW, barH, R6, 0x6038BDF8);
 
-        drawToolbarBtn(ctx, font, bx + 6, by + 4, 70, 20, "Menu", mouseX, mouseY, false);
-        drawToolbarBtn(ctx, font, bx + 80, by + 4, 82, 20, MoonweelHudConfig.snapToGrid ? "Izgara: ACIK" : "Izgara: KAPALI", mouseX, mouseY, MoonweelHudConfig.snapToGrid);
-        drawToolbarBtn(ctx, font, bx + 166, by + 4, 54, 20, "Sifirla", mouseX, mouseY, false);
+        drawToolbarBtn(ctx, font, bx + 6, by + 4, 70, 20, "Menü", mouseX, mouseY, false);
+        drawToolbarBtn(ctx, font, bx + 80, by + 4, 82, 20, MoonweelHudConfig.snapToGrid ? "Izgara: AÇIK" : "Izgara: KAPALI", mouseX, mouseY, MoonweelHudConfig.snapToGrid);
+        drawToolbarBtn(ctx, font, bx + 166, by + 4, 54, 20, "Sıfırla", mouseX, mouseY, false);
         drawToolbarBtn(ctx, font, bx + 224, by + 4, 76, 20, "Kaydet", mouseX, mouseY, true);
 
         // Compact bottom hint
-        String hint = "Sol tik: Surukle   ·   Tekerlek: Boyutlandir   ·   Sag tik: Stil degistir   ·   ESC: Kaydet";
+        String hint = "Sol tık: Sürükle   ·   Tekerlek: Boyutlandır   ·   Sağ tık: Stil değiştir   ·   ESC: Kaydet";
         int hw = font.method_1727(hint) + 18;
         int hx = (sw - hw) / 2;
         int hy = sh - 22;
