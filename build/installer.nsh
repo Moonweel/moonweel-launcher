@@ -10,6 +10,12 @@
 
 !macro customInit
   !ifndef BUILD_UNINSTALLER
+    ; Release any lingering media helper inside resources\ so silent auto-updates never hit a file lock
+    ; (works even when launched by older v2.5.10-v2.5.14 updaters). Never touches javaw.exe.
+    nsExec::ExecToStack 'taskkill /F /IM moonweel-media.exe'
+    Pop $0
+    Pop $1
+
     ; electron-builder does not set InstallDir, so $INSTDIR during preInit is populated ONLY when
     ; native NSIS parsed a /D=<path> switch (spaces intact; NSIS strips /D= from $CMDLINE itself).
     ; initMultiUser's StdUtils.GetParameter reads raw GetCommandLineW and splits unquoted /D= at spaces.

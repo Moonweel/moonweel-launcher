@@ -115,7 +115,7 @@ export const OverlayView: React.FC = () => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [hotkey, setHotkey] = useState('F9');
   const [memMb, setMemMb] = useState(4096);
-  const [appVersion, setAppVersion] = useState('2.5.14');
+  const [appVersion, setAppVersion] = useState('2.5.15');
   const [playerName, setPlayerName] = useState('Oyuncu');
   const [launcherPlayers, setLauncherPlayers] = useState(0);
   const [socialUsers, setSocialUsers] = useState<string[]>([]);

@@ -228,7 +228,7 @@ export async function downloadUpdate(): Promise<UpdateState> {
         (f.endsWith('.exe') || f.endsWith('.part')) &&
         f !== safeFile &&
         f !== `${safeFile}.part` &&
-        f.toLowerCase() !== 'moonweel-updater.exe'
+        !/^moonweel-updater.*\.exe$/i.test(f)
       ) {
         try { fs.unlinkSync(path.join(dir, f)); } catch {}
       }
@@ -369,8 +369,17 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
       return { ok: false, error: 'Yardımcı güncelleyici bulunamadı; kurulum penceresi doğrudan açıldı.' };
     }
 
+    // Clean stale staged updaters from older versions before staging fresh helper
+    const safeTargetVer = String(state.latestVersion || 'latest').replace(/[^0-9A-Za-z._-]/g, '');
+    const stagedUpdaterName = `moonweel-updater-${safeTargetVer}.exe`;
+    for (const f of fs.readdirSync(dir)) {
+      if (/^moonweel-updater.*\.exe$/i.test(f) && f.toLowerCase() !== stagedUpdaterName.toLowerCase()) {
+        try { fs.unlinkSync(path.join(dir, f)); } catch {}
+      }
+    }
+
     // Stage native updater outside installDir so it locks zero application files during NSIS replace.
-    const stagedUpdater = path.join(dir, UPDATER_HELPER_NAME);
+    const stagedUpdater = path.join(dir, stagedUpdaterName);
     try {
       fs.copyFileSync(bundledHelper, stagedUpdater);
     } catch {
@@ -384,6 +393,12 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
     const legacyPs1 = path.join(dir, 'apply-update.ps1');
     try { if (fs.existsSync(readyFlagPath)) fs.unlinkSync(readyFlagPath); } catch {}
     try { if (fs.existsSync(legacyPs1)) fs.unlinkSync(legacyPs1); } catch {}
+
+    // Release media helper & shortcuts BEFORE launching updater so resources\moonweel-media.exe is never locked.
+    if (relaunch) {
+      try { opts.onBeforeExit?.(); } catch {}
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
 
     const jobPayload = {
       installerPath: state.downloadedPath,
@@ -401,17 +416,25 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
     };
     fs.writeFileSync(jobPath, JSON.stringify(jobPayload, null, 2), 'utf8');
 
-    // Primary launch via explorer.exe so the helper starts inside the desktop shell's process tree
-    // and survives strict Windows Job Objects (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) when app.exit(0) fires.
+    // Launch strategy 1: explorer.exe (breaks Windows Job Object coupling so updater survives app.exit(0))
     try {
       const child = spawn('explorer.exe', [stagedUpdater], { detached: true, stdio: 'ignore' });
       child.unref();
     } catch {}
 
-    let booted = await waitForFile(readyFlagPath, 4500);
+    let booted = await waitForFile(readyFlagPath, 4200);
+    // Launch strategy 2: ShellExecute via Electron shell.openPath
     if (!booted) {
       try { await shell.openPath(stagedUpdater); } catch {}
-      booted = await waitForFile(readyFlagPath, 2800);
+      booted = await waitForFile(readyFlagPath, 2600);
+    }
+    // Launch strategy 3: Direct detached spawn (works on Windows systems with custom Explorer policies)
+    if (!booted) {
+      try {
+        const direct = spawn(stagedUpdater, [jobPath], { detached: true, stdio: 'ignore', windowsHide: false });
+        direct.unref();
+      } catch {}
+      booted = await waitForFile(readyFlagPath, 2600);
     }
 
     if (!booted) {
@@ -421,15 +444,14 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
       if (relaunch) {
         await shell.openPath(state.downloadedPath);
       }
-      return { ok: false, error: 'Otomatik güncelleyici yanıt vermediği için kurulum penceresi doğrudan açıldı.' };
+      return { ok: false, error: 'Otomatik güncelleyici başlatılamadığı için kurulum penceresi doğrudan açıldı.' };
     }
 
     updateHandedOff = true;
     if (relaunch) {
       setTimeout(() => {
-        try { opts.onBeforeExit?.(); } catch {}
         app.exit(0);
-      }, 90);
+      }, 120);
     }
     return { ok: true };
   } catch (err: any) {

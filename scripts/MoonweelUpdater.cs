@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -28,7 +29,7 @@ namespace MoonweelUpdater
 
             // Write handshake flag IMMEDIATELY so Electron knows we launched safely outside its shutdown path.
             try { File.WriteAllText(readyPath, Process.GetCurrentProcess().Id.ToString(), Encoding.UTF8); } catch { }
-            Log("Updater booted (pid=" + Process.GetCurrentProcess().Id + ", job=" + jobPath + ")");
+            Log("Updater v2 booted (pid=" + Process.GetCurrentProcess().Id + ", job=" + jobPath + ")");
 
             if (!File.Exists(jobPath))
             {
@@ -83,7 +84,7 @@ namespace MoonweelUpdater
 
             if (silentUi)
             {
-                resultCode = RunInstall(installer, sourceInstallDir, installDir, relaunchExe, fromVer, toVer, markerPath, jobPath, readyPath, customReady, procName, parentPid, relaunch);
+                resultCode = RunInstall(installer, sourceInstallDir, installDir, relaunchExe, fromVer, toVer, markerPath, jobPath, readyPath, customReady, procName, parentPid, relaunch, true);
                 return resultCode;
             }
 
@@ -94,10 +95,10 @@ namespace MoonweelUpdater
 
                 var form = new Form
                 {
-                    Text = "Moonweel Launcher",
+                    Text = "Moonweel Launcher Güncelleme",
                     FormBorderStyle = FormBorderStyle.None,
                     StartPosition = FormStartPosition.CenterScreen,
-                    Size = new Size(442, 134),
+                    Size = new Size(482, 158),
                     BackColor = Color.FromArgb(10, 17, 34),
                     TopMost = true,
                     ShowInTaskbar = true
@@ -110,49 +111,60 @@ namespace MoonweelUpdater
                     }
                     using (var barBrush = new SolidBrush(Color.FromArgb(37, 99, 235)))
                     {
-                        e.Graphics.FillRectangle(barBrush, 2, 2, form.Width - 4, 3);
+                        e.Graphics.FillRectangle(barBrush, 2, 2, form.Width - 4, 4);
                     }
                 };
 
                 var title = new Label
                 {
-                    Text = "Moonweel Launcher v" + toVer + " kuruluyor...",
+                    Text = "Moonweel Launcher v" + toVer + " güncelleniyor...",
                     ForeColor = Color.White,
-                    Font = new Font("Segoe UI", 12f, FontStyle.Bold),
-                    Location = new Point(22, 22),
-                    Size = new Size(398, 26),
+                    Font = new Font("Segoe UI", 12.5f, FontStyle.Bold),
+                    Location = new Point(24, 22),
+                    Size = new Size(434, 28),
                     AutoEllipsis = true
                 };
                 var status = new Label
                 {
-                    Text = relaunch ? "Eski pencerenin kapanması bekleniyor..." : "Arka plan güncellemesi hazırlanıyor...",
-                    ForeColor = Color.FromArgb(148, 163, 184),
+                    Text = relaunch ? "Eski pencere kapatılıyor — lütfen bekleyin..." : "Arka plan güncellemesi hazırlanıyor...",
+                    ForeColor = Color.FromArgb(186, 230, 253),
                     Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
-                    Location = new Point(22, 54),
-                    Size = new Size(398, 22),
+                    Location = new Point(24, 54),
+                    Size = new Size(434, 22),
+                    AutoEllipsis = true
+                };
+                var hint = new Label
+                {
+                    Text = relaunch ? "Güncelleme bitince Moonweel Launcher otomatik açılacak (15–35 sn)." : "Minecraft oturumunuz etkilenmez.",
+                    ForeColor = Color.FromArgb(148, 163, 184),
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                    Location = new Point(24, 80),
+                    Size = new Size(434, 20),
                     AutoEllipsis = true
                 };
                 var progress = new ProgressBar
                 {
                     Style = ProgressBarStyle.Marquee,
-                    MarqueeAnimationSpeed = 24,
-                    Location = new Point(22, 90),
-                    Size = new Size(398, 14)
+                    MarqueeAnimationSpeed = 22,
+                    Location = new Point(24, 114),
+                    Size = new Size(434, 16)
                 };
 
                 form.Controls.Add(title);
                 form.Controls.Add(status);
+                form.Controls.Add(hint);
                 form.Controls.Add(progress);
                 _form = form;
                 _statusLabel = status;
 
                 form.Shown += (s, e) =>
                 {
+                    try { form.Activate(); } catch { }
                     var worker = new Thread(() =>
                     {
                         try
                         {
-                            resultCode = RunInstall(installer, sourceInstallDir, installDir, relaunchExe, fromVer, toVer, markerPath, jobPath, readyPath, customReady, procName, parentPid, relaunch);
+                            resultCode = RunInstall(installer, sourceInstallDir, installDir, relaunchExe, fromVer, toVer, markerPath, jobPath, readyPath, customReady, procName, parentPid, relaunch, false);
                         }
                         catch (Exception ex)
                         {
@@ -182,7 +194,7 @@ namespace MoonweelUpdater
             catch (Exception ex)
             {
                 Log("Splash UI error, running headless: " + ex.Message);
-                resultCode = RunInstall(installer, sourceInstallDir, installDir, relaunchExe, fromVer, toVer, markerPath, jobPath, readyPath, customReady, procName, parentPid, relaunch);
+                resultCode = RunInstall(installer, sourceInstallDir, installDir, relaunchExe, fromVer, toVer, markerPath, jobPath, readyPath, customReady, procName, parentPid, relaunch, silentUi);
             }
 
             return resultCode;
@@ -201,11 +213,13 @@ namespace MoonweelUpdater
             string customReady,
             string procName,
             int parentPid,
-            bool relaunch)
+            bool relaunch,
+            bool silentUi)
         {
             if (string.IsNullOrEmpty(installer) || !File.Exists(installer))
             {
                 Log("ERROR: installer missing: " + installer);
+                ShowErrorIfInteractive(silentUi, "Güncelleme kurulum dosyası bulunamadı.\nLütfen launcher içinden güncellemeyi tekrar indirin.");
                 return 4;
             }
 
@@ -222,7 +236,7 @@ namespace MoonweelUpdater
                 ? new[] { installDir }
                 : new[] { sourceInstallDir, installDir };
 
-            // 1. Wait up to 12s for parent launcher and all Electron subprocesses to exit (NEVER touch javaw.exe).
+            // 1. Wait up to 8s for parent launcher and all Electron subprocesses to exit (NEVER touch javaw.exe).
             if (parentPid > 0)
             {
                 for (int i = 0; i < 40; i++)
@@ -232,10 +246,13 @@ namespace MoonweelUpdater
                 }
             }
 
-            for (int i = 0; i < 60; i++)
+            // Always stop moonweel-media.exe immediately (lives inside resources\ and locks NSIS overwrite).
+            KillHelperProcesses("moonweel-media", watchDirs, true);
+
+            for (int i = 0; i < 40; i++)
             {
                 if (GetTargetProcesses(procName, watchDirs).Length == 0) break;
-                Thread.Sleep(200);
+                Thread.Sleep(180);
             }
 
             // 2. Force-close any lingering Electron helper processes of the launcher (never javaw.exe).
@@ -256,130 +273,285 @@ namespace MoonweelUpdater
                         try { p.Dispose(); } catch { }
                     }
                 }
-                Thread.Sleep(900);
+                Thread.Sleep(700);
             }
+            KillHelperProcesses("moonweel-media", watchDirs, true);
+            KillHelperProcesses("Uninstall Moonweel Launcher", watchDirs, false);
 
-            // 3. Wait up to 6s until Moonweel Launcher.exe write lock is completely released.
+            // 3. Wait up to 8s until all core installDir binaries are completely unlocked.
             string asarPath = Path.Combine(installDir, "resources", "app.asar");
-            for (int i = 0; i < 30; i++)
+            string mediaPath = Path.Combine(installDir, "resources", "moonweel-media.exe");
+            for (int i = 0; i < 40; i++)
             {
-                if (IsFileUnlocked(relaunchExe) && IsFileUnlocked(asarPath)) break;
+                if (IsFileUnlocked(relaunchExe) && IsFileUnlocked(asarPath) && IsFileUnlocked(mediaPath)) break;
+                if (i == 15) KillHelperProcesses("moonweel-media", watchDirs, true);
                 Thread.Sleep(200);
             }
+            Log("Locks after wait: exe=" + IsFileUnlocked(relaunchExe) + " asar=" + IsFileUnlocked(asarPath) + " media=" + IsFileUnlocked(mediaPath));
 
             // 4. Launch NSIS installer silently (/D MUST be unquoted and the very last argument per NSIS spec).
-            SetStatus("Yeni dosyalar yükleniyor (v" + toVer + ")...");
+            string trimmedDir = installDir.TrimEnd('\\');
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) ?? "";
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) ?? "";
+            bool isProgramFiles = (!string.IsNullOrEmpty(pf) && trimmedDir.StartsWith(pf, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(pf86) && trimmedDir.StartsWith(pf86, StringComparison.OrdinalIgnoreCase));
+            bool needsElevation = isProgramFiles || !CanWriteDirectory(trimmedDir);
+            string modeFlag = needsElevation ? "" : "/currentuser ";
+            string argLine = "/S " + modeFlag + "/D=" + trimmedDir;
+
             int exitCode = -1;
-            try
-            {
-                string trimmedDir = installDir.TrimEnd('\\');
-                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) ?? "";
-                string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) ?? "";
-                bool isPerMachine = (!string.IsNullOrEmpty(pf) && trimmedDir.StartsWith(pf, StringComparison.OrdinalIgnoreCase))
-                    || (!string.IsNullOrEmpty(pf86) && trimmedDir.StartsWith(pf86, StringComparison.OrdinalIgnoreCase));
-                string modeFlag = isPerMachine ? "" : "/currentuser ";
-                string argLine = "/S " + modeFlag + "/D=" + trimmedDir;
-                Log("Launching NSIS: \"" + installer + "\" " + argLine);
-                var psi = new ProcessStartInfo
-                {
-                    FileName = installer,
-                    Arguments = argLine,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WorkingDirectory = Path.GetDirectoryName(installer) ?? ""
-                };
-                using (var proc = Process.Start(psi))
-                {
-                    if (proc != null)
-                    {
-                        proc.WaitForExit(180000);
-                        exitCode = proc.HasExited ? proc.ExitCode : -2;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log("Silent NSIS launch error: " + ex.Message);
-            }
-            Log("NSIS silent exit=" + exitCode);
-
-            // 5. Verify resulting binary ProductVersion (or FileVersion).
             string detected = "";
-            if (File.Exists(relaunchExe))
-            {
-                try
-                {
-                    var vi = FileVersionInfo.GetVersionInfo(relaunchExe);
-                    detected = (vi.ProductVersion ?? vi.FileVersion ?? "").Trim();
-                }
-                catch { }
-            }
-            Log("Post-install detected version=" + detected + " (expected=" + toVer + ")");
+            bool ok = false;
 
-            bool ok = exitCode == 0 && (detected == toVer || detected == toVer + ".0");
+            for (int attempt = 1; attempt <= 2; attempt++)
+            {
+                SetStatus(attempt == 1
+                    ? "Yeni sürüm dosyaları yükleniyor (v" + toVer + ")..."
+                    : "Dosya kilidi beklenip tekrar deneniyor (v" + toVer + ")...");
+                exitCode = RunNsisSilent(installer, argLine, needsElevation);
+                Log("NSIS silent attempt #" + attempt + " exit=" + exitCode + " elevated=" + needsElevation);
+
+                detected = DetectInstalledVersion(relaunchExe);
+                Log("Post-install attempt #" + attempt + " detected=" + detected + " (expected=" + toVer + ")");
+
+                ok = exitCode == 0 && VersionsMatch(detected, toVer);
+                if (ok) break;
+
+                if (attempt == 1)
+                {
+                    KillHelperProcesses("moonweel-media", watchDirs, true);
+                    foreach (var p in GetTargetProcesses(procName, watchDirs))
+                    {
+                        try { p.Kill(); } catch { } finally { try { p.Dispose(); } catch { } }
+                    }
+                    Thread.Sleep(2000);
+                }
+            }
+
             if (ok)
             {
-                try
-                {
-                    long tsMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    string json = "{\"from\":\"" + EscapeJson(fromVer) + "\",\"to\":\"" + EscapeJson(toVer) + "\",\"ts\":" + tsMs + "}";
-                    File.WriteAllText(markerPath, json, new UTF8Encoding(false));
-                }
-                catch (Exception ex)
-                {
-                    Log("Marker write warning: " + ex.Message);
-                }
-
-                SafeDelete(installer);
-                SafeDelete(jobPath);
-                SafeDelete(readyPath);
-                if (!string.IsNullOrEmpty(customReady)) SafeDelete(customReady);
-                CleanupEmptyNestedParents(sourceInstallDir, installDir);
-
-                if (relaunch && File.Exists(relaunchExe))
-                {
-                    SetStatus("Tamamlandı! Moonweel Launcher v" + toVer + " açılıyor...");
-                    Thread.Sleep(420);
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = relaunchExe,
-                            WorkingDirectory = installDir,
-                            UseShellExecute = true
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        Log("Relaunch error: " + ex.Message);
-                    }
-                }
-                Log("Update completed cleanly.");
+                FinishCleanSuccess(installer, sourceInstallDir, installDir, relaunchExe, fromVer, toVer, markerPath, jobPath, readyPath, customReady, relaunch);
                 return 0;
             }
 
-            Log("Silent update failed verification (exit=" + exitCode + ", ver=" + detected + ").");
+            Log("Silent update failed after 2 attempts (exit=" + exitCode + ", ver=" + detected + "). Falling back to interactive NSIS.");
             SafeDelete(readyPath);
             if (!string.IsNullOrEmpty(customReady)) SafeDelete(customReady);
 
             if (relaunch && File.Exists(installer))
             {
-                SetStatus("Kurulum penceresi açılıyor...");
-                Thread.Sleep(320);
+                SetStatus("Otomatik kurulum engellendi — kurulum penceresi açılıyor...");
+                Thread.Sleep(350);
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = installer,
+                        Arguments = "/D=" + trimmedDir,
+                        UseShellExecute = true
+                    };
+                    if (needsElevation) psi.Verb = "runas";
+                    using (var proc = Process.Start(psi))
+                    {
+                        if (proc != null)
+                        {
+                            proc.WaitForExit(300000);
+                            Log("Interactive fallback exit=" + (proc.HasExited ? proc.ExitCode.ToString() : "timeout"));
+                        }
+                    }
+                    string afterFallback = DetectInstalledVersion(relaunchExe);
+                    Log("Post-interactive detected=" + afterFallback);
+                    if (VersionsMatch(afterFallback, toVer))
+                    {
+                        FinishCleanSuccess(installer, sourceInstallDir, installDir, relaunchExe, fromVer, toVer, markerPath, jobPath, readyPath, customReady, true);
+                        return 0;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log("Interactive fallback launch error: " + ex.Message);
+                    ShowErrorIfInteractive(silentUi, "Güncelleme başlatılamadı (antivirüs veya izin engeli olabilir):\n" + ex.Message + "\n\nKurulum dosyası: " + installer);
+                }
+            }
+            return 1;
+        }
+
+        private static int RunNsisSilent(string installer, string argLine, bool elevate)
+        {
+            try
+            {
+                Log("Launching NSIS (elevate=" + elevate + "): \"" + installer + "\" " + argLine);
+                var psi = new ProcessStartInfo
+                {
+                    FileName = installer,
+                    Arguments = argLine,
+                    UseShellExecute = elevate,
+                    CreateNoWindow = !elevate,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = Path.GetDirectoryName(installer) ?? ""
+                };
+                if (elevate) psi.Verb = "runas";
+                using (var proc = Process.Start(psi))
+                {
+                    if (proc == null) return -3;
+                    proc.WaitForExit(180000);
+                    return proc.HasExited ? proc.ExitCode : -2;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Silent NSIS launch error: " + ex.Message);
+                return -1;
+            }
+        }
+
+        private static void FinishCleanSuccess(
+            string installer,
+            string sourceInstallDir,
+            string installDir,
+            string relaunchExe,
+            string fromVer,
+            string toVer,
+            string markerPath,
+            string jobPath,
+            string readyPath,
+            string customReady,
+            bool relaunch)
+        {
+            try
+            {
+                long tsMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string json = "{\"from\":\"" + EscapeJson(fromVer) + "\",\"to\":\"" + EscapeJson(toVer) + "\",\"ts\":" + tsMs + "}";
+                File.WriteAllText(markerPath, json, new UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                Log("Marker write warning: " + ex.Message);
+            }
+
+            SafeDelete(installer);
+            SafeDelete(jobPath);
+            SafeDelete(readyPath);
+            if (!string.IsNullOrEmpty(customReady)) SafeDelete(customReady);
+            CleanupLegacyNestedInstall(sourceInstallDir, installDir);
+
+            if (relaunch && File.Exists(relaunchExe))
+            {
+                SetStatus("Tamamlandı! Moonweel Launcher v" + toVer + " açılıyor...");
+                Thread.Sleep(420);
                 try
                 {
                     Process.Start(new ProcessStartInfo
                     {
-                        FileName = installer,
+                        FileName = relaunchExe,
+                        WorkingDirectory = installDir,
                         UseShellExecute = true
                     });
                 }
                 catch (Exception ex)
                 {
-                    Log("Interactive fallback launch error: " + ex.Message);
+                    Log("Relaunch error: " + ex.Message);
                 }
             }
-            return 1;
+            Log("Update completed cleanly.");
+        }
+
+        private static bool VersionsMatch(string detected, string expected)
+        {
+            if (string.IsNullOrEmpty(detected) || string.IsNullOrEmpty(expected)) return false;
+            return string.Equals(detected, expected, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(detected, expected + ".0", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string DetectInstalledVersion(string exePath)
+        {
+            if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return "";
+            try
+            {
+                var vi = FileVersionInfo.GetVersionInfo(exePath);
+                return (vi.ProductVersion ?? vi.FileVersion ?? "").Trim();
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private static bool CanWriteDirectory(string dirPath)
+        {
+            try
+            {
+                string target = dirPath;
+                while (!string.IsNullOrEmpty(target) && !Directory.Exists(target))
+                {
+                    target = Path.GetDirectoryName(target);
+                }
+                if (string.IsNullOrEmpty(target)) return false;
+                string probe = Path.Combine(target, ".mw-write-test-" + Process.GetCurrentProcess().Id + ".tmp");
+                File.WriteAllText(probe, "ok");
+                File.Delete(probe);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void KillHelperProcesses(string processName, string[] watchDirs, bool allowNameOnlyMatch)
+        {
+            try
+            {
+                var normDirs = new List<string>();
+                if (watchDirs != null)
+                {
+                    foreach (var d in watchDirs)
+                    {
+                        string nd = (d ?? "").TrimEnd('\\').ToLowerInvariant();
+                        if (!string.IsNullOrEmpty(nd) && !normDirs.Contains(nd)) normDirs.Add(nd);
+                    }
+                }
+                foreach (var p in Process.GetProcessesByName(processName))
+                {
+                    bool match = allowNameOnlyMatch;
+                    try
+                    {
+                        string mp = p.MainModule != null ? p.MainModule.FileName : null;
+                        if (!string.IsNullOrEmpty(mp) && normDirs.Count > 0)
+                        {
+                            string lp = mp.ToLowerInvariant();
+                            match = false;
+                            foreach (var nd in normDirs)
+                            {
+                                if (lp.StartsWith(nd + "\\") || lp == nd) { match = true; break; }
+                            }
+                        }
+                    }
+                    catch { }
+                    if (match)
+                    {
+                        try
+                        {
+                            Log("Stopping helper process " + processName + " pid=" + p.Id);
+                            p.Kill();
+                            p.WaitForExit(1500);
+                        }
+                        catch { }
+                    }
+                    try { p.Dispose(); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        private static void ShowErrorIfInteractive(bool silentUi, string msg)
+        {
+            if (silentUi) return;
+            try
+            {
+                MessageBox.Show(msg, "Moonweel Launcher Güncelleme", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch { }
         }
 
         private static bool IsPidAlive(int pid)
@@ -403,7 +575,7 @@ namespace MoonweelUpdater
             return Regex.Replace(cleaned, @"([\\/]+Programs)(?:[\\/]+Moonweel)+([\\/]+Moonweel Launcher)$", "$1$2", RegexOptions.IgnoreCase);
         }
 
-        private static void CleanupEmptyNestedParents(string sourceDir, string targetDir)
+        private static void CleanupLegacyNestedInstall(string sourceDir, string targetDir)
         {
             try
             {
@@ -411,7 +583,12 @@ namespace MoonweelUpdater
                 string dst = (targetDir ?? "").TrimEnd('\\');
                 if (string.IsNullOrEmpty(src) || string.Equals(src, dst, StringComparison.OrdinalIgnoreCase)) return;
                 if (!Regex.IsMatch(src, @"\\Programs(?:\\Moonweel)+\\Moonweel Launcher$", RegexOptions.IgnoreCase)) return;
-                string cur = src;
+                if (Directory.Exists(src))
+                {
+                    Log("Removing stale nested legacy install folder: " + src);
+                    try { Directory.Delete(src, true); } catch (Exception ex) { Log("Nested delete warning: " + ex.Message); }
+                }
+                string cur = Path.GetDirectoryName(src);
                 for (int i = 0; i < 16; i++)
                 {
                     if (string.IsNullOrEmpty(cur) || cur.EndsWith(@"\Programs", StringComparison.OrdinalIgnoreCase)) break;
@@ -429,7 +606,7 @@ namespace MoonweelUpdater
         private static Process[] GetTargetProcesses(string procName, string[] installDirs)
         {
             var selfId = Process.GetCurrentProcess().Id;
-            var normDirs = new System.Collections.Generic.List<string>();
+            var normDirs = new List<string>();
             if (installDirs != null)
             {
                 foreach (var d in installDirs)
@@ -438,7 +615,7 @@ namespace MoonweelUpdater
                     if (!string.IsNullOrEmpty(nd) && !normDirs.Contains(nd)) normDirs.Add(nd);
                 }
             }
-            var list = new System.Collections.Generic.List<Process>();
+            var list = new List<Process>();
             try
             {
                 foreach (var p in Process.GetProcessesByName(procName))
