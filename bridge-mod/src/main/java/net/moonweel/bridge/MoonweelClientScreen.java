@@ -50,8 +50,13 @@ public final class MoonweelClientScreen extends class_437 {
     private final long openedAtMs = System.currentTimeMillis();
     private final StringBuilder chatDraft = new StringBuilder();
     private MoonweelClientBridge.ShotItem previewShot = null;
+    private String capturingKeybind = null; // "menu" | "zoom" | "hud"
     private String feedbackToast = "";
     private long feedbackUntilMs = 0L;
+
+    public boolean isCapturingKeybind() {
+        return capturingKeybind != null;
+    }
 
     // Local optimistic UI mirrors for instant Spotify/Lyrics feedback before next poll tick
     private Boolean optHudOn = null;
@@ -243,10 +248,21 @@ public final class MoonweelClientScreen extends class_437 {
         // Footer bar
         int footY = py + ph - 20;
         ctx.method_25294(px + 1, footY, px + pw - 1, footY + 1, 0x18FFFFFF);
-        String foot = System.currentTimeMillis() < feedbackUntilMs
-                ? feedbackToast
-                : "Sağ Shift / F9: Menü  ·  C: Optic Zoom  ·  ESC: Kapat";
-        int footCol = System.currentTimeMillis() < feedbackUntilMs ? 0xFF38BDF8 : 0xFF64748B;
+        String foot;
+        int footCol;
+        if (capturingKeybind != null) {
+            foot = "Yeni tuşa bas  ·  Sıfırla: Backspace  ·  İptal: ESC";
+            footCol = 0xFFFBBF24;
+        } else if (System.currentTimeMillis() < feedbackUntilMs) {
+            foot = feedbackToast;
+            footCol = 0xFF38BDF8;
+        } else {
+            String mk = MoonweelHudConfig.keyName(MoonweelHudConfig.menuKeyCode);
+            String menuHint = MoonweelHudConfig.menuKeyCode == GLFW.GLFW_KEY_F9 ? "Sağ Shift / F9" : mk;
+            String zk = MoonweelHudConfig.keyName(MoonweelHudConfig.zoomKeyCode);
+            foot = menuHint + ": Menü  ·  " + zk + ": Optic Zoom  ·  ESC: Kapat";
+            footCol = 0xFF64748B;
+        }
         ctx.method_51433(font, foot, px + 12, footY + 6, footCol, false);
 
         mats.popMatrix();
@@ -300,21 +316,22 @@ public final class MoonweelClientScreen extends class_437 {
             case "zoom" -> {
                 MoonweelHudConfig.zoomEnabled = !MoonweelHudConfig.zoomEnabled;
                 MoonweelHudConfig.save();
-                toast("Optic Zoom " + (MoonweelHudConfig.zoomEnabled ? "açıldı (C tuşu)." : "kapatıldı."));
+                toast("Optic Zoom " + (MoonweelHudConfig.zoomEnabled
+                        ? "açıldı (" + MoonweelHudConfig.keyName(MoonweelHudConfig.zoomKeyCode) + " tuşu)."
+                        : "kapatıldı."));
             }
         }
     }
 
     private void renderPvpTab(class_332 ctx, class_327 font, int x, int y, int w, int h, int mx, int my) {
-        int cols = 2, gapX = 7, gapY = 6;
+        int cols = 2, gapX = 7, gapY = 4;
         int cardW = (w - gapX) / cols;
-        int cardH = 42;
+        int cardH = 35;
 
         for (int i = 0; i < PVP_CARDS.length; i++) {
             ModuleCard c = PVP_CARDS[i];
             int bx = x + (i % cols) * (cardW + gapX);
             int by = y + (i / cols) * (cardH + gapY);
-            if (by + cardH > y + h + 4) break;
 
             boolean on = isCardEnabled(c);
             boolean hov = hit(mx, my, bx, by, cardW, cardH);
@@ -324,20 +341,63 @@ public final class MoonweelClientScreen extends class_437 {
             MoonweelPvpRuntime.fillRounded(ctx, bx, by, cardW, cardH, R6, bg);
             MoonweelPvpRuntime.drawRoundedBorder(ctx, bx, by, cardW, cardH, R6, border);
 
-            ctx.method_51433(font, c.title, bx + 9, by + 9, on ? 0xFFFFFFFF : 0xFFCBD5E1, true);
+            String title = "zoom".equals(c.id)
+                    ? "Optic Zoom (" + MoonweelHudConfig.keyName(MoonweelHudConfig.zoomKeyCode) + ")"
+                    : c.title;
+            String subtitle = "zoom".equals(c.id)
+                    ? MoonweelHudConfig.keyName(MoonweelHudConfig.zoomKeyCode) + " tuşu ile akıcı yakınlaştırma"
+                    : c.subtitle;
+
+            ctx.method_51433(font, title, bx + 9, by + 7, on ? 0xFFFFFFFF : 0xFFCBD5E1, true);
 
             Matrix3x2fStack mats = ctx.method_51448();
             mats.pushMatrix();
-            mats.translate(bx + 9, by + 23);
+            mats.translate(bx + 9, by + 20);
             mats.scale(0.75f, 0.75f);
-            ctx.method_51433(font, c.subtitle, 0, 0, on ? 0xFF93C5FD : 0xFF64748B, false);
+            ctx.method_51433(font, subtitle, 0, 0, on ? 0xFF93C5FD : 0xFF64748B, false);
             mats.popMatrix();
 
-            int swX = bx + cardW - 31;
-            int swY = by + 15;
+            int swX = bx + cardW - 30;
+            int swY = by + 11;
             MoonweelPvpRuntime.fillRounded(ctx, swX, swY, 22, 12, R4, on ? 0xFF0EA5E9 : 0xFF1E293B);
             MoonweelPvpRuntime.fillRounded(ctx, on ? swX + 12 : swX + 2, swY + 2, 8, 8, R4, on ? 0xFFFFFFFF : 0xFF94A3B8);
         }
+
+        // Bottom Keybinds Strip (Menü / Optic Zoom / HUD Editör)
+        int ky = y + 5 * (cardH + gapY) + 2;
+        ctx.method_51433(font, "Tuş Atamaları", x, ky, 0xFF94A3B8, false);
+        String kbHint = capturingKeybind != null ? "Yeni tuşa bas (ESC: İptal)" : "Değiştirmek için tuş kutusuna tıkla";
+        int hw = font.method_1727(kbHint);
+        ctx.method_51433(font, kbHint, x + w - hw, ky, capturingKeybind != null ? 0xFFFBBF24 : 0xFF64748B, false);
+
+        int btnY = ky + 11;
+        int btnH = 24;
+        int kGap = 6;
+        int kw = (w - kGap * 2) / 3;
+        drawKeybindChip(ctx, font, x, btnY, kw, btnH, "Menü", "menu", MoonweelHudConfig.menuKeyCode, mx, my);
+        drawKeybindChip(ctx, font, x + kw + kGap, btnY, kw, btnH, "Zoom", "zoom", MoonweelHudConfig.zoomKeyCode, mx, my);
+        drawKeybindChip(ctx, font, x + (kw + kGap) * 2, btnY, kw, btnH, "HUD", "hud", MoonweelHudConfig.hudEditorKeyCode, mx, my);
+    }
+
+    private void drawKeybindChip(class_332 ctx, class_327 font, int x, int y, int w, int h, String label, String slot, int keyCode, int mx, int my) {
+        boolean listening = slot.equals(capturingKeybind);
+        boolean hov = hit(mx, my, x, y, w, h);
+        int bg = listening ? 0x45F59E0B : (hov ? 0xCC13223A : 0xB8091223);
+        int border = listening ? 0xFFFBBF24 : (hov ? 0x8838BDF8 : 0x26FFFFFF);
+        MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R4, bg);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, y, w, h, R4, border);
+
+        ctx.method_51433(font, label, x + 7, y + 8, listening ? 0xFFFDE68A : 0xFF94A3B8, false);
+
+        String keyTxt = listening ? "Tuşa bas..." : MoonweelHudConfig.keyName(keyCode);
+        int kw = font.method_1727(keyTxt);
+        int badgeW = Math.min(w - 42, kw + 10);
+        int badgeX = x + w - badgeW - 5;
+        int badgeY = y + 4;
+        MoonweelPvpRuntime.fillRounded(ctx, badgeX, badgeY, badgeW, h - 8, R4, listening ? 0x99B45309 : 0xFF0F1D35);
+        String clipped = font.method_27523(keyTxt, Math.max(10, badgeW - 6));
+        int cw2 = font.method_1727(clipped);
+        ctx.method_51433(font, clipped, badgeX + (badgeW - cw2) / 2, y + 8, listening ? 0xFFFFFFFF : 0xFF38BDF8, true);
     }
 
     // ==================== TAB 2: GÖKYÜZÜ (REAL GPU THUMBNAILS) ====================
@@ -810,6 +870,7 @@ public final class MoonweelClientScreen extends class_437 {
             if (hit(mx, my, px + 8, bodyY + 8 + t * 27, railW - 16, 23)) {
                 activeTab = t;
                 previewShot = null;
+                capturingKeybind = null;
                 if (t == TAB_GALLERY) MoonweelClientBridge.getScreenshots(true);
                 return true;
             }
@@ -839,17 +900,34 @@ public final class MoonweelClientScreen extends class_437 {
     }
 
     private boolean handlePvpClick(double mx, double my, int cx, int cy, int cw) {
-        int gapX = 7, gapY = 6;
+        int gapX = 7, gapY = 4;
         int cardW = (cw - gapX) / 2;
-        int cardH = 42;
+        int cardH = 35;
         for (int i = 0; i < PVP_CARDS.length; i++) {
             int bx = cx + (i % 2) * (cardW + gapX);
             int by = cy + (i / 2) * (cardH + gapY);
             if (hit(mx, my, bx, by, cardW, cardH)) {
+                capturingKeybind = null;
                 toggleCard(PVP_CARDS[i]);
                 return true;
             }
         }
+
+        // Keybind buttons strip
+        int ky = cy + 5 * (cardH + gapY) + 2;
+        int btnY = ky + 11;
+        int btnH = 24;
+        int kGap = 6;
+        int kw = (cw - kGap * 2) / 3;
+        String[] slots = new String[] { "menu", "zoom", "hud" };
+        for (int s = 0; s < slots.length; s++) {
+            int sx = cx + s * (kw + kGap);
+            if (hit(mx, my, sx, btnY, kw, btnH)) {
+                capturingKeybind = slots[s].equals(capturingKeybind) ? null : slots[s];
+                return true;
+            }
+        }
+        capturingKeybind = null;
         return false;
     }
 
@@ -1244,6 +1322,54 @@ public final class MoonweelClientScreen extends class_437 {
     @Override
     public boolean method_25404(class_11908 input) {
         int key = input.comp_4795();
+        if (capturingKeybind != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                capturingKeybind = null;
+                toast("Tuş ataması iptal edildi.");
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE) {
+                switch (capturingKeybind) {
+                    case "menu" -> {
+                        MoonweelHudConfig.menuKeyCode = GLFW.GLFW_KEY_F9;
+                        toast("Menü tuşu varsayılana sıfırlandı (F9).");
+                    }
+                    case "zoom" -> {
+                        MoonweelHudConfig.zoomKeyCode = GLFW.GLFW_KEY_C;
+                        toast("Zoom tuşu varsayılana sıfırlandı (C).");
+                    }
+                    case "hud" -> {
+                        MoonweelHudConfig.hudEditorKeyCode = 0;
+                        toast("HUD Editör kısayolu kaldırıldı.");
+                    }
+                }
+                capturingKeybind = null;
+                MoonweelPvpRuntime.suppressMenuToggle(400L);
+                MoonweelHudConfig.save();
+                return true;
+            }
+            if (key >= 32 && key <= 348) {
+                switch (capturingKeybind) {
+                    case "menu" -> {
+                        MoonweelHudConfig.menuKeyCode = key;
+                        toast("Menü tuşu: " + MoonweelHudConfig.keyName(key));
+                    }
+                    case "zoom" -> {
+                        MoonweelHudConfig.zoomKeyCode = key;
+                        toast("Optic Zoom tuşu: " + MoonweelHudConfig.keyName(key));
+                    }
+                    case "hud" -> {
+                        MoonweelHudConfig.hudEditorKeyCode = key;
+                        toast("HUD Editör tuşu: " + MoonweelHudConfig.keyName(key));
+                    }
+                }
+                capturingKeybind = null;
+                MoonweelPvpRuntime.suppressMenuToggle(400L);
+                MoonweelHudConfig.save();
+                return true;
+            }
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (previewShot != null) {
                 previewShot = null;
@@ -1252,7 +1378,8 @@ public final class MoonweelClientScreen extends class_437 {
             this.method_25419();
             return true;
         }
-        if (key == GLFW.GLFW_KEY_RIGHT_SHIFT || key == GLFW.GLFW_KEY_F9) {
+        int menuKey = MoonweelHudConfig.menuKeyCode > 0 ? MoonweelHudConfig.menuKeyCode : GLFW.GLFW_KEY_F9;
+        if (key == menuKey || (menuKey == GLFW.GLFW_KEY_F9 && key == GLFW.GLFW_KEY_RIGHT_SHIFT)) {
             this.method_25419();
             return true;
         }

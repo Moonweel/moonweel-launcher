@@ -115,7 +115,7 @@ export const WindowStrip: React.FC<WindowStripProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => window.moonweel.toggleMaximize()}
+            onClick={() => window.moonweel.maximize()}
             className="w-8 h-7 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.07] flex items-center justify-center transition-colors"
             title={isMaximized ? 'Pencereyi Geri Yükle' : 'Ekranı Kapla'}
           >

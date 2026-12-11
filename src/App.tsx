@@ -29,6 +29,7 @@ import { DiscoverView } from './components/DiscoverView';
 import { SkinSelectorView } from './components/SkinSelectorView';
 import { RewardView } from './components/RewardView';
 import { ScreenshotsView } from './components/ScreenshotsView';
+import { ClientPanelView } from './components/ClientPanelView';
 import { SettingsSection, SettingsView } from './components/SettingsView';
 import { CreateProfileModal } from './components/CreateProfileModal';
 import { CheatBlockedModal } from './components/CheatBlockedModal';
@@ -50,7 +51,7 @@ const DEMO_PREVIEW_ITEMS: ContentItem[] = [
 
 export default function App() {
   const [config, setConfig] = useState<LauncherConfig | null>(null);
-  const [appVersion, setAppVersion] = useState('3.0.1');
+  const [appVersion, setAppVersion] = useState('3.0.2');
   const [showSplash, setShowSplash] = useState(true);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const lastLaunchConnectRef = useRef(false);
@@ -177,7 +178,10 @@ export default function App() {
       }
       setOsVersion(data.osVersion || 'Windows');
       if (data.updateState) setUpdateState(data.updateState);
-      if (!isDemo && cfg.settings?.startPage === 'instance') {
+      if (isDemo && data.capturePage) {
+        setHistory([data.capturePage as PageId]);
+        setHistIdx(0);
+      } else if (!isDemo && cfg.settings?.startPage === 'instance') {
         setHistory(['instance']);
         setHistIdx(0);
       } else {
@@ -717,7 +721,7 @@ export default function App() {
         onNavigate={navigate}
         onQuickPlay={() => handleLaunch(activeProfile.id, true)}
         onQuickStop={() => handleStop(running[0]?.profileId || activeProfile.id)}
-        onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
+        onOpenOverlay={() => navigate('panel')}
         onSetAccount={handleSetAccount}
         onRemoveAccount={handleRemoveAccount}
         onMsLogin={handleMsLogin}
@@ -815,7 +819,7 @@ export default function App() {
                 onInstallRecommended={handleInstallRecommended}
                 onApplyFpsOptions={handleApplyFpsOptions}
                 onEditVersion={() => setEditingProfile(activeProfile)}
-                onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
+                onOpenOverlay={() => navigate('panel')}
                 overlayHotkey={config.settings.overlayHotkey || 'F9'}
                 onToggleAutoConnect={async (val) => {
                   const r = await window.moonweel.updateProfile(activeProfile.id, { autoConnect: val });
@@ -852,7 +856,7 @@ export default function App() {
                 onLaunchMenu={() => handleLaunch(activeProfile.id, false)}
                 onLaunchServer={() => handleLaunch(activeProfile.id, true)}
                 onStop={() => handleStop(activeProfile.id)}
-                onOpenOverlay={() => window.moonweel.toggleOverlay?.()}
+                onOpenOverlay={() => navigate('panel')}
                 onOpenSkins={() => navigate('skins')}
                 onOpenReward={() => navigate('reward')}
                 onOpenMods={() => {
@@ -913,6 +917,16 @@ export default function App() {
             )}
 
             {page === 'screenshots' && <ScreenshotsView activeProfile={activeProfile} />}
+
+            {page === 'panel' && (
+              <ClientPanelView
+                profile={activeProfile}
+                settings={config.settings}
+                isRunning={isRunning}
+                onUpdateSettings={handleUpdateSettings}
+                onNotify={notify}
+              />
+            )}
 
             {page === 'settings' && (
               <SettingsView

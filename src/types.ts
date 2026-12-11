@@ -31,7 +31,29 @@ export interface MicrosoftAccount {
   expiresAt: number;
   addedAt: number;
 }
-export type PageId = 'home' | 'instance' | 'discover' | 'skins' | 'reward' | 'screenshots' | 'settings';
+export type PageId = 'home' | 'instance' | 'discover' | 'skins' | 'reward' | 'screenshots' | 'panel' | 'settings';
+
+export interface HudWidgetConfig {
+  enabled: boolean;
+  relX: number;
+  relY: number;
+  scale: number;
+  style: number;
+}
+
+export interface HudConfigData {
+  toggleSprint: boolean;
+  fullbright: boolean;
+  zoomEnabled: boolean;
+  zoomFactor: number;
+  snapToGrid: boolean;
+  menuKeyCode: number;
+  zoomKeyCode: number;
+  hudEditorKeyCode: number;
+  clientTime: string;
+  clientWeather: string;
+  widgets: Record<string, HudWidgetConfig>;
+}
 export type InstanceTab = 'content' | 'files' | 'worlds' | 'logs' | 'reward';
 export type ThemeId = 'sapphire' | 'dark' | 'oled' | 'light' | 'system';
 export type AccentId = 'sky' | 'indigo' | 'amethyst' | 'emerald' | 'gold';

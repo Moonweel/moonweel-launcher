@@ -46,6 +46,7 @@ public final class MoonweelHudConfig {
     }
 
     private static volatile Path configPath;
+    private static volatile long lastSavedMtime = -1L;
     private static final Map<String, WidgetSlot> widgets = new LinkedHashMap<>();
 
     // PvP & Utility Toggles
@@ -57,6 +58,41 @@ public final class MoonweelHudConfig {
     public static volatile int accentColor = 0xFF38BDF8;
     public static volatile String clientTime = "server";
     public static volatile String clientWeather = "server";
+
+    // Customizable GLFW Keybinds (default: F9 = 298, C = 67, HUD Editor = 0/unbound)
+    public static volatile int menuKeyCode = 298;      // GLFW_KEY_F9 (also supports Right Shift when F9)
+    public static volatile int zoomKeyCode = 67;       // GLFW_KEY_C
+    public static volatile int hudEditorKeyCode = 0;   // Unbound by default
+
+    public static String keyName(int code) {
+        if (code <= 0) return "Atanmadı";
+        if (code >= 65 && code <= 90) return String.valueOf((char) code);
+        if (code >= 48 && code <= 57) return String.valueOf((char) code);
+        if (code >= 290 && code <= 301) return "F" + (code - 289);
+        return switch (code) {
+            case 344 -> "Sağ Shift";
+            case 340 -> "Sol Shift";
+            case 341 -> "Sol Ctrl";
+            case 345 -> "Sağ Ctrl";
+            case 342 -> "Sol Alt";
+            case 346 -> "Sağ Alt";
+            case 258 -> "Tab";
+            case 260 -> "Insert";
+            case 261 -> "Delete";
+            case 268 -> "Home";
+            case 269 -> "End";
+            case 266 -> "PgUp";
+            case 267 -> "PgDn";
+            case 280 -> "CapsLock";
+            case 32 -> "Boşluk";
+            case 96 -> "É / ~";
+            case 45 -> "-";
+            case 61 -> "=";
+            case 91 -> "[";
+            case 93 -> "]";
+            default -> "Tuş #" + code;
+        };
+    }
 
     static {
         initDefaults();
@@ -102,6 +138,18 @@ public final class MoonweelHudConfig {
         };
     }
 
+    public static void pollHotReload() {
+        Path p = configPath;
+        if (p == null) return;
+        try {
+            if (!Files.isRegularFile(p)) return;
+            long mt = Files.getLastModifiedTime(p).toMillis();
+            if (mt != lastSavedMtime) {
+                load(p.getParent());
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public static void load(Path configDir) {
         configPath = configDir.resolve("moonweel-hud.json");
         try {
@@ -109,6 +157,7 @@ public final class MoonweelHudConfig {
                 save();
                 return;
             }
+            lastSavedMtime = Files.getLastModifiedTime(configPath).toMillis();
             String raw = Files.readString(configPath, StandardCharsets.UTF_8);
             if (raw == null || raw.isBlank()) return;
             Map<String, Object> root = MoonweelBridgeMod.parseFlatOrNestedJson(raw);
@@ -119,6 +168,12 @@ public final class MoonweelHudConfig {
             zoomEnabled = asBool(root.get("zoomEnabled"), zoomEnabled);
             zoomFactor = clamp(asFloat(root.get("zoomFactor"), zoomFactor), 0.12f, 0.60f);
             snapToGrid = asBool(root.get("snapToGrid"), snapToGrid);
+            menuKeyCode = asInt(root.get("menuKeyCode"), menuKeyCode);
+            zoomKeyCode = asInt(root.get("zoomKeyCode"), zoomKeyCode);
+            hudEditorKeyCode = asInt(root.get("hudEditorKeyCode"), hudEditorKeyCode);
+            if (menuKeyCode <= 0) menuKeyCode = 298;
+            if (zoomKeyCode <= 0) zoomKeyCode = 67;
+            if (hudEditorKeyCode < 0) hudEditorKeyCode = 0;
             if (root.get("clientTime") instanceof String s && !s.isBlank()) clientTime = s;
             if (root.get("clientWeather") instanceof String s && !s.isBlank()) clientWeather = s;
 
@@ -151,6 +206,9 @@ public final class MoonweelHudConfig {
             sb.append("  \"zoomEnabled\": ").append(zoomEnabled).append(",\n");
             sb.append("  \"zoomFactor\": ").append(fmt(zoomFactor)).append(",\n");
             sb.append("  \"snapToGrid\": ").append(snapToGrid).append(",\n");
+            sb.append("  \"menuKeyCode\": ").append(menuKeyCode).append(",\n");
+            sb.append("  \"zoomKeyCode\": ").append(zoomKeyCode).append(",\n");
+            sb.append("  \"hudEditorKeyCode\": ").append(hudEditorKeyCode).append(",\n");
             sb.append("  \"clientTime\": \"").append(esc(clientTime)).append("\",\n");
             sb.append("  \"clientWeather\": \"").append(esc(clientWeather)).append("\",\n");
             sb.append("  \"widgets\": {\n");
@@ -170,6 +228,7 @@ public final class MoonweelHudConfig {
             sb.append("  }\n}\n");
             Files.writeString(p, sb.toString(), StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+            lastSavedMtime = Files.getLastModifiedTime(p).toMillis();
         } catch (Throwable ignored) {}
     }
 

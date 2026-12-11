@@ -1214,19 +1214,9 @@ function syncMusicHudWindow(): void {
 function registerOverlayHotkey(): void {
   try { globalShortcut.unregisterAll(); } catch {}
   overlayHotkeyRegistered = false;
-  if (process.env.MOONWEEL_CAPTURE_PATH) return;
-  // When Moonweel Client Engine 2.0 is running inside Minecraft, never steal F9 globally —
-  // Minecraft opens its zero-overhead native Right Shift / F9 menu inside true F11 Exclusive Fullscreen.
-  if (isNativeClientMenuRunning()) return;
-  const hk = String(config?.settings?.overlayHotkey || 'F9');
-  if (hk === 'off' || !VALID_HOTKEYS.has(hk)) return;
-  try {
-    overlayHotkeyRegistered = globalShortcut.register(hk, () => {
-      toggleOverlayWindow();
-    });
-  } catch {
-    overlayHotkeyRegistered = false;
-  }
+  // v3.0.2: Native in-game client handles its own customizable menu keybind directly inside Minecraft's
+  // OpenGL pipeline (true F11 Exclusive Fullscreen), and the launcher uses the integrated v3.0 Client Panel page.
+  // Never hijack F9 globally with the legacy detached Electron popup.
 }
 
 let lastGamePrioState: boolean | null = null;
@@ -1564,16 +1554,16 @@ function createWindow() {
       try {
         await mainWindow!.webContents.insertCSS('*, *::before, *::after { animation: none !important; transition: none !important; }');
       } catch {}
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((r) => setTimeout(r, 2400));
       try {
         await mainWindow!.webContents.executeJavaScript(`
           Promise.race([
-            Promise.all(Array.from(document.images).map(img => img.complete ? Promise.resolve() : new Promise(res => { img.onload = res; img.onerror = res; }))),
-            new Promise(res => setTimeout(res, 6000))
+            Promise.all(Array.from(document.images).map(img => img.complete && img.naturalWidth > 0 ? Promise.resolve() : new Promise(res => { img.onload = res; img.onerror = res; }))),
+            new Promise(res => setTimeout(res, 7000))
           ])
         `);
       } catch {}
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 500));
       try {
         const img = await mainWindow!.webContents.capturePage();
         fs.mkdirSync(path.dirname(capturePath), { recursive: true });
@@ -1599,6 +1589,7 @@ function registerIpc() {
     launching: getLaunchingProfileIds(),
     isMaximized: mainWindow?.isMaximized() ?? false,
     demoMode: Boolean(process.env.MOONWEEL_CAPTURE_DEMO),
+    capturePage: process.env.MOONWEEL_CAPTURE_PAGE || '',
     justUpdated: consumeJustUpdatedInfo()
   }));
 
@@ -2593,8 +2584,117 @@ function registerIpc() {
   ipcMain.handle('mc:stop', (_ev, profileId: string) => ({ ok: stopInstance(profileId) }));
   ipcMain.handle('mc:getLogs', (_ev, profileId: string) => ({ ok: true, logs: getProfileLogs(profileId) }));
 
-  // Quick In-Game Overlay, Game Tweaks & Discord RPC
-  ipcMain.handle('overlay:toggle', () => ({ ok: true, visible: toggleOverlayWindow() }));
+  // Quick In-Game Overlay, Game Tweaks, Native HUD/Keybind Bridge & Discord RPC
+  const DEFAULT_HUD_CONFIG = () => ({
+    toggleSprint: true,
+    fullbright: false,
+    zoomEnabled: true,
+    zoomFactor: 0.24,
+    snapToGrid: true,
+    menuKeyCode: 298,
+    zoomKeyCode: 67,
+    hudEditorKeyCode: 0,
+    clientTime: 'server',
+    clientWeather: 'server',
+    widgets: {
+      fps: { enabled: true, relX: 0.012, relY: 0.018, scale: 1.0, style: 0 },
+      cps: { enabled: true, relX: 0.012, relY: 0.068, scale: 1.0, style: 0 },
+      sprint: { enabled: true, relX: 0.012, relY: 0.118, scale: 0.95, style: 0 },
+      coords: { enabled: false, relX: 0.012, relY: 0.168, scale: 0.95, style: 0 },
+      keystrokes: { enabled: false, relX: 0.012, relY: 0.235, scale: 1.0, style: 0 },
+      pvp: { enabled: true, relX: 0.5, relY: 0.805, scale: 1.0, style: 0 },
+      armor: { enabled: true, relX: 0.925, relY: 0.64, scale: 1.0, style: 0 },
+      potions: { enabled: true, relX: 0.012, relY: 0.48, scale: 0.95, style: 0 }
+    } as Record<string, { enabled: boolean; relX: number; relY: number; scale: number; style: number }>
+  });
+
+  const readHudConfigFile = (profileId: string) => {
+    const dir = ensureInstanceStructure(profileId);
+    const hudFile = path.join(dir, 'config', 'moonweel-hud.json');
+    const base = DEFAULT_HUD_CONFIG();
+    try {
+      if (fs.existsSync(hudFile)) {
+        const parsed = JSON.parse(fs.readFileSync(hudFile, 'utf8'));
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.toggleSprint === 'boolean') base.toggleSprint = parsed.toggleSprint;
+          if (typeof parsed.fullbright === 'boolean') base.fullbright = parsed.fullbright;
+          if (typeof parsed.zoomEnabled === 'boolean') base.zoomEnabled = parsed.zoomEnabled;
+          if (typeof parsed.zoomFactor === 'number') base.zoomFactor = Math.max(0.12, Math.min(0.6, parsed.zoomFactor));
+          if (typeof parsed.snapToGrid === 'boolean') base.snapToGrid = parsed.snapToGrid;
+          if (typeof parsed.menuKeyCode === 'number' && parsed.menuKeyCode > 0) base.menuKeyCode = Math.round(parsed.menuKeyCode);
+          if (typeof parsed.zoomKeyCode === 'number' && parsed.zoomKeyCode > 0) base.zoomKeyCode = Math.round(parsed.zoomKeyCode);
+          if (typeof parsed.hudEditorKeyCode === 'number' && parsed.hudEditorKeyCode >= 0) base.hudEditorKeyCode = Math.round(parsed.hudEditorKeyCode);
+          if (typeof parsed.clientTime === 'string' && parsed.clientTime) base.clientTime = parsed.clientTime;
+          if (typeof parsed.clientWeather === 'string' && parsed.clientWeather) base.clientWeather = parsed.clientWeather;
+          if (parsed.widgets && typeof parsed.widgets === 'object') {
+            for (const key of Object.keys(base.widgets)) {
+              const w = parsed.widgets[key];
+              if (w && typeof w === 'object') {
+                if (typeof w.enabled === 'boolean') base.widgets[key].enabled = w.enabled;
+                if (typeof w.relX === 'number') base.widgets[key].relX = Math.max(0, Math.min(0.98, w.relX));
+                if (typeof w.relY === 'number') base.widgets[key].relY = Math.max(0, Math.min(0.98, w.relY));
+                if (typeof w.scale === 'number') base.widgets[key].scale = Math.max(0.6, Math.min(1.75, w.scale));
+                if (typeof w.style === 'number') base.widgets[key].style = Math.abs(Math.round(w.style)) % 4;
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+    return { hudFile, hud: base };
+  };
+
+  ipcMain.handle('hud:read', (_ev, profileId: string) => {
+    const { hud } = readHudConfigFile(profileId || config.activeProfileId);
+    return { ok: true, hud };
+  });
+
+  ipcMain.handle('hud:save', (_ev, profileId: string, patch: Record<string, unknown>) => {
+    const pid = profileId || config.activeProfileId;
+    const { hudFile, hud } = readHudConfigFile(pid);
+    const p = patch || {};
+    if (typeof p.toggleSprint === 'boolean') hud.toggleSprint = p.toggleSprint;
+    if (typeof p.fullbright === 'boolean') hud.fullbright = p.fullbright;
+    if (typeof p.zoomEnabled === 'boolean') hud.zoomEnabled = p.zoomEnabled;
+    if (typeof p.zoomFactor === 'number') hud.zoomFactor = Math.max(0.12, Math.min(0.6, p.zoomFactor));
+    if (typeof p.snapToGrid === 'boolean') hud.snapToGrid = p.snapToGrid;
+    if (typeof p.menuKeyCode === 'number' && p.menuKeyCode >= 32 && p.menuKeyCode <= 348) hud.menuKeyCode = Math.round(p.menuKeyCode);
+    if (typeof p.zoomKeyCode === 'number' && p.zoomKeyCode >= 32 && p.zoomKeyCode <= 348) hud.zoomKeyCode = Math.round(p.zoomKeyCode);
+    if (typeof p.hudEditorKeyCode === 'number' && (p.hudEditorKeyCode === 0 || (p.hudEditorKeyCode >= 32 && p.hudEditorKeyCode <= 348))) {
+      hud.hudEditorKeyCode = Math.round(p.hudEditorKeyCode);
+    }
+    if (typeof p.clientTime === 'string' && p.clientTime) hud.clientTime = p.clientTime;
+    if (typeof p.clientWeather === 'string' && p.clientWeather) hud.clientWeather = p.clientWeather;
+    if (p.widgets && typeof p.widgets === 'object') {
+      const pw = p.widgets as Record<string, any>;
+      for (const key of Object.keys(hud.widgets)) {
+        const w = pw[key];
+        if (w && typeof w === 'object') {
+          if (typeof w.enabled === 'boolean') hud.widgets[key].enabled = w.enabled;
+          if (typeof w.relX === 'number') hud.widgets[key].relX = Math.max(0, Math.min(0.98, w.relX));
+          if (typeof w.relY === 'number') hud.widgets[key].relY = Math.max(0, Math.min(0.98, w.relY));
+          if (typeof w.scale === 'number') hud.widgets[key].scale = Math.max(0.6, Math.min(1.75, w.scale));
+          if (typeof w.style === 'number') hud.widgets[key].style = Math.abs(Math.round(w.style)) % 4;
+        }
+      }
+    }
+    try {
+      fs.mkdirSync(path.dirname(hudFile), { recursive: true });
+      fs.writeFileSync(hudFile, JSON.stringify(hud, null, 2) + '\n', 'utf8');
+    } catch {}
+    return { ok: true, hud };
+  });
+
+  ipcMain.handle('overlay:toggle', () => {
+    toggleOverlayWindow(false);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      sendToRenderer('launcher:navigate', { page: 'panel' });
+    }
+    return { ok: true, visible: true };
+  });
   ipcMain.handle('overlay:hide', () => ({ ok: true, visible: toggleOverlayWindow(false) }));
   ipcMain.handle('overlay:openMain', (_ev, page?: string, discoverType?: string) => {
     toggleOverlayWindow(false);

@@ -46,6 +46,8 @@ public final class MoonweelPvpRuntime {
 
     // Input edge states
     private static boolean prevMenuKeyDown = false;
+    private static boolean prevHudEditorKeyDown = false;
+    private static volatile long menuToggleSuppressUntilMs = 0L;
     private static boolean prevSprintKeyDown = false;
     private static boolean prevLmbDown = false;
     private static boolean prevRmbDown = false;
@@ -106,6 +108,12 @@ public final class MoonweelPvpRuntime {
         return sprintLatched;
     }
 
+    public static void suppressMenuToggle(long durationMs) {
+        menuToggleSuppressUntilMs = System.currentTimeMillis() + Math.max(100L, durationMs);
+        prevMenuKeyDown = true;
+        prevHudEditorKeyDown = true;
+    }
+
     /** Called by GameRendererMixin on getFov() return for butter-smooth Optic Zoom. */
     public static float applyZoomFov(float baseFov) {
         if (!MoonweelHudConfig.zoomEnabled && zoomLerp <= 0.001f) return baseFov;
@@ -134,22 +142,34 @@ public final class MoonweelPvpRuntime {
 
             boolean noScreen = (mc.field_1755 == null);
 
-            // 1. Open Native Moonweel Client Menu on Right Shift (344) or F9 (298)
-            boolean rShiftDown = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
-            boolean f9Down = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F9) == GLFW.GLFW_PRESS;
-            boolean menuDown = rShiftDown || f9Down;
-            if (menuDown && !prevMenuKeyDown) {
+            // 1. Open Native Moonweel Client Menu on custom bound key (plus Right Shift fallback when default F9)
+            int mk = MoonweelHudConfig.menuKeyCode > 0 ? MoonweelHudConfig.menuKeyCode : GLFW.GLFW_KEY_F9;
+            boolean primaryMenuDown = isGlfwKeyDown(handle, mk);
+            boolean fallbackRShift = (mk == GLFW.GLFW_KEY_F9) && isGlfwKeyDown(handle, GLFW.GLFW_KEY_RIGHT_SHIFT);
+            boolean menuDown = primaryMenuDown || fallbackRShift;
+            boolean suppressed = System.currentTimeMillis() < menuToggleSuppressUntilMs;
+            if (!suppressed && menuDown && !prevMenuKeyDown) {
                 if (noScreen && mc.field_1687 != null) {
                     mc.method_1507(new MoonweelClientScreen());
-                } else if (mc.field_1755 instanceof MoonweelClientScreen || mc.field_1755 instanceof MoonweelHudEditorScreen) {
+                } else if (mc.field_1755 instanceof MoonweelClientScreen sc && !sc.isCapturingKeybind()) {
+                    mc.method_1507(null);
+                } else if (mc.field_1755 instanceof MoonweelHudEditorScreen) {
                     mc.method_1507(null);
                 }
             }
             prevMenuKeyDown = menuDown;
 
-            // 2. Optic Zoom (hold C while no screen is open)
-            zoomHeld = noScreen && mc.field_1687 != null && MoonweelHudConfig.zoomEnabled
-                    && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_C) == GLFW.GLFW_PRESS;
+            // 1b. Optional dedicated HUD Editor quick hotkey
+            int hk = MoonweelHudConfig.hudEditorKeyCode;
+            boolean hudKeyDown = hk > 0 && isGlfwKeyDown(handle, hk);
+            if (!suppressed && hudKeyDown && !prevHudEditorKeyDown && noScreen && mc.field_1687 != null) {
+                mc.method_1507(new MoonweelHudEditorScreen(null));
+            }
+            prevHudEditorKeyDown = hudKeyDown;
+
+            // 2. Optic Zoom (hold custom bound zoom key while no screen is open)
+            int zk = MoonweelHudConfig.zoomKeyCode > 0 ? MoonweelHudConfig.zoomKeyCode : GLFW.GLFW_KEY_C;
+            zoomHeld = noScreen && mc.field_1687 != null && MoonweelHudConfig.zoomEnabled && isGlfwKeyDown(handle, zk);
 
             // 3. Toggle Sprint (vanilla-safe keybind latch)
             class_315 opts = mc.field_1690;
@@ -171,6 +191,15 @@ public final class MoonweelPvpRuntime {
             // 4. Fullbright (safe gamma override with restore)
             syncFullbright(opts);
         } catch (Throwable ignored) {}
+    }
+
+    private static boolean isGlfwKeyDown(long windowHandle, int keyCode) {
+        if (keyCode <= 0 || keyCode > 348) return false;
+        try {
+            return GLFW.glfwGetKey(windowHandle, keyCode) == GLFW.GLFW_PRESS;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static boolean isKeyBindingHeldRaw(long windowHandle, net.minecraft.class_304 kb) {

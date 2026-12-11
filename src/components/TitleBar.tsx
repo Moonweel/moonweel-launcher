@@ -44,6 +44,7 @@ const PAGE_LABELS_TR: Record<PageId, string> = {
   skins: 'Skin Seçici',
   reward: 'Amethyst Key Ödülü',
   screenshots: 'Ekran Görüntüleri',
+  panel: 'Client Paneli',
   settings: 'Ayarlar'
 };
 
@@ -54,6 +55,7 @@ const PAGE_LABELS_EN: Record<PageId, string> = {
   skins: 'Skin Selector',
   reward: 'Amethyst Key Reward',
   screenshots: 'Screenshots',
+  panel: 'Client Panel',
   settings: 'Settings'
 };
 

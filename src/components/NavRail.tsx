@@ -234,13 +234,21 @@ export const NavRail: React.FC<NavRailProps> = ({
       <div className="w-full flex flex-col items-center gap-1.5 pt-2 border-t border-white/[0.06]">
         <button
           type="button"
+          data-testid="nav-panel"
           onClick={onOpenOverlay}
-          title={en ? 'Quick Panel (Pre-Launch)' : 'Gökyüzü & FPS Hızlı Panel'}
-          className="group relative w-10 h-10 rounded-[12px] text-slate-400 hover:text-accent hover:bg-white/[0.05] flex items-center justify-center transition-colors"
+          title={en ? 'Client Control Center' : 'Client Kontrol Merkezi (Gökyüzü, Tuşlar, FPS, Spotify)'}
+          className={`group relative w-11 h-11 rounded-[13px] flex items-center justify-center transition-all duration-150 ${
+            page === 'panel'
+              ? 'bg-accent/16 text-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+              : 'text-slate-400 hover:text-accent hover:bg-white/[0.05]'
+          }`}
         >
+          {page === 'panel' && (
+            <span className="absolute -left-[10px] top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-accent shadow-[0_0_12px_rgb(var(--mw-accent))]" />
+          )}
           <SlidersHorizontal className="w-[17px] h-[17px]" />
           <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-[54px] px-2.5 py-1 rounded-lg bg-[#0d1526]/95 border border-white/10 text-[11px] font-bold text-white whitespace-nowrap shadow-xl z-50">
-            {en ? 'Quick Panel' : 'Hızlı Panel'}
+            {en ? 'Client Panel' : 'Client Paneli'}
           </span>
         </button>
 

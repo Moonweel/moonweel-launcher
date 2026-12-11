@@ -124,6 +124,9 @@ const api = {
     ipcRenderer.invoke('tweaks:applySky', profileId, skyId),
   enableBorderlessFullscreen: (profileId: string) =>
     ipcRenderer.invoke('tweaks:enableBorderless', profileId),
+  readHudConfig: (profileId: string) => ipcRenderer.invoke('hud:read', profileId),
+  saveHudConfig: (profileId: string, patch: Record<string, unknown>) =>
+    ipcRenderer.invoke('hud:save', profileId, patch),
   getDiscordStatus: () => ipcRenderer.invoke('discord:status'),
   reconnectDiscord: () => ipcRenderer.invoke('discord:test'),
   getMediaState: () => ipcRenderer.invoke('media:state'),
