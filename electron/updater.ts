@@ -41,6 +41,7 @@ let state: UpdateState = {
 };
 
 let downloadInFlight = false;
+let installInFlight = false;
 let listener: ((s: UpdateState) => void) | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
 
@@ -94,14 +95,15 @@ function sha256File(filePath: string): Promise<string> {
   });
 }
 
-export async function checkForUpdates(opts: { autoDownload?: boolean; silent?: boolean } = {}): Promise<UpdateState> {
-  if (downloadInFlight) return getUpdateState();
+export async function checkForUpdates(opts: { autoDownload?: boolean; silent?: boolean; timeoutMs?: number; allowDuringInstall?: boolean } = {}): Promise<UpdateState> {
+  if (downloadInFlight || (installInFlight && !opts.allowDuringInstall)) return getUpdateState();
   if (!opts.silent) {
     state = { ...state, phase: 'checking', error: '' };
     notify();
   }
   try {
-    const res = await fetchServerStatus();
+    const res = await fetchServerStatus(opts.timeoutMs || 7000);
+    if (installInFlight && !opts.allowDuringInstall) return getUpdateState();
     const rel = res?.release;
     const win = rel?.windows;
     const latest = String(rel?.version || APP_VERSION).trim();
@@ -222,14 +224,9 @@ export async function downloadUpdate(): Promise<UpdateState> {
   notify();
 
   try {
-    // Clean old cached installers from previous versions (preserve updater helper, log & markers)
+    // Clean only leftover .part files before downloading; preserve previously verified .exe until the new one is verified & renamed.
     for (const f of fs.readdirSync(dir)) {
-      if (
-        (f.endsWith('.exe') || f.endsWith('.part')) &&
-        f !== safeFile &&
-        f !== `${safeFile}.part` &&
-        !/^moonweel-updater.*\.exe$/i.test(f)
-      ) {
+      if (f.endsWith('.part') && f !== `${safeFile}.part`) {
         try { fs.unlinkSync(path.join(dir, f)); } catch {}
       }
     }
@@ -273,6 +270,17 @@ export async function downloadUpdate(): Promise<UpdateState> {
 
     if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath);
     fs.renameSync(partPath, finalPath);
+
+    // Clean older cached installers only after the newest package is safely verified & in place
+    for (const f of fs.readdirSync(dir)) {
+      if (
+        (f.endsWith('.exe') || f.endsWith('.part')) &&
+        f !== safeFile &&
+        !/^moonweel-updater.*\.exe$/i.test(f)
+      ) {
+        try { fs.unlinkSync(path.join(dir, f)); } catch {}
+      }
+    }
 
     state = {
       ...state,
@@ -342,19 +350,58 @@ async function waitForFile(filePath: string, timeoutMs: number): Promise<boolean
 
 export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBeforeExit?: () => void } = {}): Promise<{ ok: boolean; error?: string }> {
   const relaunch = opts.relaunch !== false;
+  if (installInFlight) {
+    return { ok: false, error: 'Güncelleme kurulumu zaten başlatıldı.' };
+  }
   if (state.phase !== 'ready' || !state.downloadedPath || !fs.existsSync(state.downloadedPath)) {
     return { ok: false, error: 'İndirilmiş hazır güncelleme bulunamadı.' };
   }
   if (!app.isPackaged) {
     return { ok: false, error: 'Geliştirme modunda otomatik kurulum çalıştırılamaz.' };
   }
+
+  installInFlight = true;
   try {
-    const fileVer = extractInstallerVersion(path.basename(state.downloadedPath));
-    if (fileVer && compareSemver(fileVer, state.latestVersion) !== 0) {
-      return { ok: false, error: `Güncelleme paketi sürümü uyuşmuyor (paket v${fileVer}, hedef v${state.latestVersion}).` };
+    // Always re-check if an even newer version dropped while the cached package was waiting,
+    // so clicking "Güncelle" jumps straight to the latest release in a single step (never intermediate versions).
+    if (relaunch) {
+      const prevState = { ...state };
+      try {
+        const fresh = await checkForUpdates({
+          autoDownload: false,
+          silent: true,
+          timeoutMs: 2600,
+          allowDuringInstall: true
+        });
+        const isNewer = compareSemver(fresh.latestVersion, prevState.latestVersion) > 0;
+        if (isNewer && fresh.phase === 'available') {
+          const dl = await downloadUpdate();
+          if (dl.phase !== 'ready' || !dl.downloadedPath || !fs.existsSync(dl.downloadedPath)) {
+            state = prevState;
+            notify();
+          }
+        } else if (isNewer && fresh.phase === 'ready' && fresh.downloadedPath && fs.existsSync(fresh.downloadedPath)) {
+          // Newer package was already verified on disk by checkForUpdates; proceed with it directly.
+        } else if (state.phase !== 'ready' || !state.downloadedPath || !fs.existsSync(state.downloadedPath)) {
+          state = prevState;
+          notify();
+        }
+      } catch {
+        state = prevState;
+        notify();
+      }
     }
-    const actualSha = await sha256File(state.downloadedPath);
-    if (actualSha !== state.sha256) {
+
+    const targetPath = state.downloadedPath;
+    const targetVersion = state.latestVersion;
+    const targetSha = state.sha256;
+
+    const fileVer = extractInstallerVersion(path.basename(targetPath));
+    if (fileVer && compareSemver(fileVer, targetVersion) !== 0) {
+      return { ok: false, error: `Güncelleme paketi sürümü uyuşmuyor (paket v${fileVer}, hedef v${targetVersion}).` };
+    }
+    const actualSha = await sha256File(targetPath);
+    if (actualSha !== targetSha) {
       return { ok: false, error: 'Güncelleme dosyasının SHA-256 imzası uyuşmuyor.' };
     }
     const dir = getUpdatesDir();
@@ -365,12 +412,12 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
     const bundledHelper = resolveBundledUpdaterExe();
 
     if (!bundledHelper) {
-      if (relaunch) await shell.openPath(state.downloadedPath);
+      if (relaunch) await shell.openPath(targetPath);
       return { ok: false, error: 'Yardımcı güncelleyici bulunamadı; kurulum penceresi doğrudan açıldı.' };
     }
 
     // Clean stale staged updaters from older versions before staging fresh helper
-    const safeTargetVer = String(state.latestVersion || 'latest').replace(/[^0-9A-Za-z._-]/g, '');
+    const safeTargetVer = String(targetVersion || 'latest').replace(/[^0-9A-Za-z._-]/g, '');
     const stagedUpdaterName = `moonweel-updater-${safeTargetVer}.exe`;
     for (const f of fs.readdirSync(dir)) {
       if (/^moonweel-updater.*\.exe$/i.test(f) && f.toLowerCase() !== stagedUpdaterName.toLowerCase()) {
@@ -401,12 +448,12 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
     }
 
     const jobPayload = {
-      installerPath: state.downloadedPath,
+      installerPath: targetPath,
       sourceInstallDir,
       installDir,
       relaunchExe,
       fromVersion: APP_VERSION,
-      toVersion: state.latestVersion,
+      toVersion: targetVersion,
       logPath,
       markerPath,
       readyFlagPath,
@@ -442,7 +489,7 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
         fs.appendFileSync(logPath, `[${new Date().toISOString()}] Handshake timeout; opening interactive installer fallback.\r\n`, 'utf8');
       } catch {}
       if (relaunch) {
-        await shell.openPath(state.downloadedPath);
+        await shell.openPath(targetPath);
       }
       return { ok: false, error: 'Otomatik güncelleyici başlatılamadığı için kurulum penceresi doğrudan açıldı.' };
     }
@@ -456,6 +503,8 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
     return { ok: true };
   } catch (err: any) {
     return { ok: false, error: String(err?.message || 'Güncelleme başlatılamadı.') };
+  } finally {
+    if (!updateHandedOff) installInFlight = false;
   }
 }
 

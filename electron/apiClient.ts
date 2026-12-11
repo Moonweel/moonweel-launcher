@@ -143,9 +143,10 @@ export async function getBlacklistFast(): Promise<BlacklistPayload> {
   return cachedBlacklist;
 }
 
-export async function fetchServerStatus(): Promise<any> {
+export async function fetchServerStatus(timeoutMs = 7000): Promise<any> {
   try {
-    return await getJson(`${API_BASE}/status`, 7000);
+    const bust = `_t=${Date.now()}`;
+    return await getJson(`${API_BASE}/status?${bust}`, timeoutMs);
   } catch {
     return {
       ok: false,
