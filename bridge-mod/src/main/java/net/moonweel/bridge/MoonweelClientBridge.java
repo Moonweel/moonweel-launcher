@@ -89,6 +89,43 @@ public final class MoonweelClientBridge {
     private static class_2960 brandLogoTexId = null;
     private static class_1043 brandLogoTexObj = null;
 
+    private static final Map<String, class_2960> bundledTexIds = new LinkedHashMap<>();
+    private static final Map<String, class_1043> bundledTexObjs = new LinkedHashMap<>();
+    private static final java.util.Set<String> bundledTexTried = new java.util.HashSet<>();
+
+    public static class_2960 getOrLoadBundledCard(class_310 mc, String cardName) {
+        if (mc == null || cardName == null || cardName.isEmpty()) return null;
+        class_2960 cached = bundledTexIds.get(cardName);
+        if (cached != null) return cached;
+        if (!bundledTexTried.add(cardName)) return null;
+        String resPath = "/assets/moonweel-bridge/cards/" + cardName + ".png";
+        try (var is = MoonweelClientBridge.class.getResourceAsStream(resPath)) {
+            if (is == null) return null;
+            byte[] bytes = is.readAllBytes();
+            if (bytes.length < 32) return null;
+            class_1060 tm = mc.method_1531();
+            if (tm == null) return null;
+            class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
+            class_2960 id = class_2960.method_60655("moonweel", "card_" + cardName);
+            class_1043 tex = new class_1043(() -> "moonweel_card_" + cardName, img);
+            tm.method_4616(id, tex);
+            bundledTexObjs.put(cardName, tex);
+            bundledTexIds.put(cardName, id);
+            return id;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static SkyItem getActiveSkyItem() {
+        String fn = activeSkyFilename;
+        if (fn == null || fn.isEmpty()) return null;
+        for (SkyItem s : skies) {
+            if (fn.equalsIgnoreCase(s.filename)) return s;
+        }
+        return null;
+    }
+
     public static class_2960 getOrLoadBrandLogo(class_310 mc) {
         if (brandLogoTexId != null) return brandLogoTexId;
         if (brandLogoTried || mc == null) return null;

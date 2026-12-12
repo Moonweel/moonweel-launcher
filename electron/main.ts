@@ -2587,6 +2587,7 @@ function registerIpc() {
   // Quick In-Game Overlay, Game Tweaks, Native HUD/Keybind Bridge & Discord RPC
   const DEFAULT_HUD_CONFIG = () => ({
     toggleSprint: true,
+    hudVersion: 2,
     fullbright: false,
     zoomEnabled: true,
     zoomFactor: 0.24,
@@ -2596,6 +2597,16 @@ function registerIpc() {
     hudEditorKeyCode: 0,
     clientTime: 'server',
     clientWeather: 'server',
+    fpsPreset: '',
+    crosshairEnabled: false,
+    crosshairStyle: 2,
+    crosshairSize: 4,
+    crosshairThickness: 1,
+    crosshairGap: 2,
+    crosshairOutline: true,
+    crosshairDot: false,
+    crosshairTargetRed: true,
+    crosshairColor: 0xffffff,
     widgets: {
       fps: { enabled: true, relX: 0.012, relY: 0.018, scale: 1.0, style: 0 },
       cps: { enabled: true, relX: 0.012, relY: 0.068, scale: 1.0, style: 0 },
@@ -2616,6 +2627,7 @@ function registerIpc() {
       if (fs.existsSync(hudFile)) {
         const parsed = JSON.parse(fs.readFileSync(hudFile, 'utf8'));
         if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.hudVersion === 'number') base.hudVersion = Math.round(parsed.hudVersion);
           if (typeof parsed.toggleSprint === 'boolean') base.toggleSprint = parsed.toggleSprint;
           if (typeof parsed.fullbright === 'boolean') base.fullbright = parsed.fullbright;
           if (typeof parsed.zoomEnabled === 'boolean') base.zoomEnabled = parsed.zoomEnabled;
@@ -2626,6 +2638,16 @@ function registerIpc() {
           if (typeof parsed.hudEditorKeyCode === 'number' && parsed.hudEditorKeyCode >= 0) base.hudEditorKeyCode = Math.round(parsed.hudEditorKeyCode);
           if (typeof parsed.clientTime === 'string' && parsed.clientTime) base.clientTime = parsed.clientTime;
           if (typeof parsed.clientWeather === 'string' && parsed.clientWeather) base.clientWeather = parsed.clientWeather;
+          if (typeof parsed.fpsPreset === 'string') base.fpsPreset = parsed.fpsPreset;
+          if (typeof parsed.crosshairEnabled === 'boolean') base.crosshairEnabled = parsed.crosshairEnabled;
+          if (typeof parsed.crosshairStyle === 'number') base.crosshairStyle = Math.max(0, Math.min(7, Math.round(parsed.crosshairStyle)));
+          if (typeof parsed.crosshairSize === 'number') base.crosshairSize = Math.max(2, Math.min(10, Math.round(parsed.crosshairSize)));
+          if (typeof parsed.crosshairThickness === 'number') base.crosshairThickness = Math.max(1, Math.min(3, Math.round(parsed.crosshairThickness)));
+          if (typeof parsed.crosshairGap === 'number') base.crosshairGap = Math.max(0, Math.min(8, Math.round(parsed.crosshairGap)));
+          if (typeof parsed.crosshairOutline === 'boolean') base.crosshairOutline = parsed.crosshairOutline;
+          if (typeof parsed.crosshairDot === 'boolean') base.crosshairDot = parsed.crosshairDot;
+          if (typeof parsed.crosshairTargetRed === 'boolean') base.crosshairTargetRed = parsed.crosshairTargetRed;
+          if (typeof parsed.crosshairColor === 'number') base.crosshairColor = Math.round(parsed.crosshairColor) & 0xffffff;
           if (parsed.widgets && typeof parsed.widgets === 'object') {
             for (const key of Object.keys(base.widgets)) {
               const w = parsed.widgets[key];
@@ -2665,6 +2687,16 @@ function registerIpc() {
     }
     if (typeof p.clientTime === 'string' && p.clientTime) hud.clientTime = p.clientTime;
     if (typeof p.clientWeather === 'string' && p.clientWeather) hud.clientWeather = p.clientWeather;
+    if (typeof p.fpsPreset === 'string') hud.fpsPreset = p.fpsPreset;
+    if (typeof p.crosshairEnabled === 'boolean') hud.crosshairEnabled = p.crosshairEnabled;
+    if (typeof p.crosshairStyle === 'number') hud.crosshairStyle = Math.max(0, Math.min(7, Math.round(p.crosshairStyle)));
+    if (typeof p.crosshairSize === 'number') hud.crosshairSize = Math.max(2, Math.min(10, Math.round(p.crosshairSize)));
+    if (typeof p.crosshairThickness === 'number') hud.crosshairThickness = Math.max(1, Math.min(3, Math.round(p.crosshairThickness)));
+    if (typeof p.crosshairGap === 'number') hud.crosshairGap = Math.max(0, Math.min(8, Math.round(p.crosshairGap)));
+    if (typeof p.crosshairOutline === 'boolean') hud.crosshairOutline = p.crosshairOutline;
+    if (typeof p.crosshairDot === 'boolean') hud.crosshairDot = p.crosshairDot;
+    if (typeof p.crosshairTargetRed === 'boolean') hud.crosshairTargetRed = p.crosshairTargetRed;
+    if (typeof p.crosshairColor === 'number') hud.crosshairColor = Math.round(p.crosshairColor) & 0xffffff;
     if (p.widgets && typeof p.widgets === 'object') {
       const pw = p.widgets as Record<string, any>;
       for (const key of Object.keys(hud.widgets)) {
@@ -2721,11 +2753,18 @@ function registerIpc() {
   ipcMain.handle('tweaks:preset', (_ev, profileId: string, presetId: TweakPresetId) => {
     const preset = GAME_TWEAK_PRESETS[presetId];
     if (!preset) return { ok: false, error: 'Geçersiz hazır ayar.' };
-    const dir = ensureInstanceStructure(profileId);
+    const pid = profileId || config.activeProfileId;
+    const dir = ensureInstanceStructure(pid);
     if (presetId === 'ultra-fps' || presetId === 'turbo-fps') {
       try { applyUltraFpsOptions(dir); } catch {}
     }
-    return { ok: true, tweaks: updateGameTweaks(dir, preset) };
+    try {
+      const { hudFile, hud } = readHudConfigFile(pid);
+      hud.fpsPreset = presetId;
+      fs.mkdirSync(path.dirname(hudFile), { recursive: true });
+      fs.writeFileSync(hudFile, JSON.stringify(hud, null, 2) + '\n', 'utf8');
+    } catch {}
+    return { ok: true, tweaks: updateGameTweaks(dir, { ...preset, fpsPreset: presetId }) };
   });
   ipcMain.handle('tweaks:enableBorderless', async (_ev, profileId: string) => {
     const p = config.profiles.find((x) => x.id === profileId);

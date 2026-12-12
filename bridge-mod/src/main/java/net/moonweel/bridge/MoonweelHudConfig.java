@@ -60,6 +60,7 @@ public final class MoonweelHudConfig {
     public static volatile int accentColor = 0xFF38BDF8;
     public static volatile String clientTime = "server";
     public static volatile String clientWeather = "server";
+    public static volatile String fpsPreset = ""; // "turbo-fps" | "ultra-fps" | "balanced" | "sky-visual" | "" (auto)
 
     // Customizable GLFW Keybinds (default: F9 = 298, C = 67, HUD Editor = 0/unbound)
     public static volatile int menuKeyCode = 298;      // GLFW_KEY_F9 (also supports Right Shift when F9)
@@ -210,6 +211,7 @@ public final class MoonweelHudConfig {
             if (hudEditorKeyCode < 0 || hudEditorKeyCode == 343 || hudEditorKeyCode == 347 || hudEditorKeyCode == 348) hudEditorKeyCode = 0;
             if (root.get("clientTime") instanceof String s && !s.isBlank()) clientTime = s;
             if (root.get("clientWeather") instanceof String s && !s.isBlank()) clientWeather = s;
+            if (root.get("fpsPreset") instanceof String s) fpsPreset = s.trim();
 
             crosshairEnabled = asBool(root.get("crosshairEnabled"), crosshairEnabled);
             crosshairStyle = Math.max(0, Math.min(7, asInt(root.get("crosshairStyle"), crosshairStyle)));
@@ -268,6 +270,7 @@ public final class MoonweelHudConfig {
             sb.append("  \"hudEditorKeyCode\": ").append(hudEditorKeyCode).append(",\n");
             sb.append("  \"clientTime\": \"").append(esc(clientTime)).append("\",\n");
             sb.append("  \"clientWeather\": \"").append(esc(clientWeather)).append("\",\n");
+            sb.append("  \"fpsPreset\": \"").append(esc(fpsPreset)).append("\",\n");
             sb.append("  \"crosshairEnabled\": ").append(crosshairEnabled).append(",\n");
             sb.append("  \"crosshairStyle\": ").append(crosshairStyle).append(",\n");
             sb.append("  \"crosshairSize\": ").append(crosshairSize).append(",\n");

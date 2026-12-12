@@ -37,6 +37,9 @@ export interface GameTweaks {
   particles: number; // 0 = All, 1 = Decreased, 2 = Minimal
   biomeBlendRadius: number;
   mipmapLevels: number;
+  entityDistanceScaling?: number;
+  weatherRadius?: number;
+  fpsPreset?: string;
   fovDeg: number; // 60 - 110
   gammaPercent: number; // 0 - 100
   fullscreen: boolean;
@@ -123,6 +126,9 @@ export const GAME_TWEAK_PRESETS: Record<TweakPresetId, Partial<GameTweaks>> = {
     particles: 2,
     biomeBlendRadius: 0,
     mipmapLevels: 0,
+    entityDistanceScaling: 0.5,
+    weatherRadius: 3,
+    fpsPreset: 'turbo-fps',
     sky: true,
     sun: true,
     moon: true,
@@ -131,24 +137,27 @@ export const GAME_TWEAK_PRESETS: Record<TweakPresetId, Partial<GameTweaks>> = {
     skyColors: true,
     skyFog: false,
     cloudFog: false,
-    animations: true,
+    animations: false,
     showFps: true
   },
   'ultra-fps': {
-    renderDistance: 8,
-    simulationDistance: 5,
+    renderDistance: 10,
+    simulationDistance: 6,
     maxFps: 260,
     enableVsync: false,
     entityShadows: false,
     renderClouds: 'false',
     particles: 1,
-    biomeBlendRadius: 0,
+    biomeBlendRadius: 1,
     mipmapLevels: 2,
+    entityDistanceScaling: 0.75,
+    weatherRadius: 5,
+    fpsPreset: 'ultra-fps',
     sky: true,
     sun: true,
     moon: true,
     stars: true,
-    rainSnow: false,
+    rainSnow: true,
     skyColors: true,
     skyFog: false,
     cloudFog: false,
@@ -156,15 +165,18 @@ export const GAME_TWEAK_PRESETS: Record<TweakPresetId, Partial<GameTweaks>> = {
     showFps: true
   },
   balanced: {
-    renderDistance: 12,
+    renderDistance: 14,
     simulationDistance: 8,
     maxFps: 260,
     enableVsync: false,
     entityShadows: false,
     renderClouds: 'fast',
-    particles: 1,
+    particles: 0,
     biomeBlendRadius: 2,
     mipmapLevels: 4,
+    entityDistanceScaling: 1.0,
+    weatherRadius: 8,
+    fpsPreset: 'balanced',
     sky: true,
     sun: true,
     moon: true,
@@ -186,6 +198,9 @@ export const GAME_TWEAK_PRESETS: Record<TweakPresetId, Partial<GameTweaks>> = {
     particles: 0,
     biomeBlendRadius: 3,
     mipmapLevels: 4,
+    entityDistanceScaling: 1.25,
+    weatherRadius: 10,
+    fpsPreset: 'sky-visual',
     sky: true,
     sun: true,
     moon: true,
@@ -618,6 +633,8 @@ export function updateGameTweaks(instanceDir: string, partial: Partial<GameTweak
   if (typeof partial.particles === 'number') { setOpt('particles', String(clamp(partial.particles, 0, 2))); optTouched = true; }
   if (typeof partial.biomeBlendRadius === 'number') { setOpt('biomeBlendRadius', String(clamp(partial.biomeBlendRadius, 0, 7))); optTouched = true; }
   if (typeof partial.mipmapLevels === 'number') { setOpt('mipmapLevels', String(clamp(partial.mipmapLevels, 0, 4))); optTouched = true; }
+  if (typeof partial.entityDistanceScaling === 'number') { setOpt('entityDistanceScaling', Math.max(0.5, Math.min(5.0, partial.entityDistanceScaling)).toFixed(2)); optTouched = true; }
+  if (typeof partial.weatherRadius === 'number') { setOpt('weatherRadius', String(clamp(partial.weatherRadius, 3, 10))); optTouched = true; }
   if (typeof partial.fovDeg === 'number') {
     const rawFov = ((clamp(partial.fovDeg, 60, 110) - 70) / 40).toFixed(2);
     setOpt('fov', rawFov);

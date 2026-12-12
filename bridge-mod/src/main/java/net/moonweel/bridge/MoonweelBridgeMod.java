@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Time & Weather Changer / Cubes Without Borders tweaks directly on Minecraft's render thread (~200 ms).
  */
 public final class MoonweelBridgeMod implements ClientModInitializer {
-    public static final String VERSION = "2.6.0";
+    public static final String VERSION = "2.8.0";
     private static volatile MoonweelBridgeMod INSTANCE = null;
 
     private Path configDir;
@@ -106,6 +106,30 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
         Object mc = getMinecraftInstance();
         if (mc instanceof Executor ex) {
             ex.execute(() -> inst.applyOnRenderThread(mc, 0L, patch));
+        }
+    }
+
+    /** Detects which FPS profile best matches live Minecraft GameOptions when not yet explicitly set. */
+    public static String detectActiveFpsPreset() {
+        String saved = MoonweelHudConfig.fpsPreset;
+        if (saved != null && !saved.isEmpty()) return saved;
+        try {
+            Object mc = getMinecraftInstance();
+            Object options = mc != null ? getField(mc, "field_1690") : null;
+            if (options == null) return "ultra-fps";
+            Object rdOpt = getField(options, "field_1870");
+            Object vsOpt = getField(options, "field_1884");
+            Object shOpt = getField(options, "field_1888");
+            Object bbOpt = getField(options, "field_1878");
+            int rd = rdOpt != null ? asInt(invoke0(rdOpt, "method_41753"), 10) : 10;
+            boolean vs = vsOpt != null && asBool(invoke0(vsOpt, "method_41753"), false);
+            boolean sh = shOpt != null && asBool(invoke0(shOpt, "method_41753"), false);
+            int bb = bbOpt != null ? asInt(invoke0(bbOpt, "method_41753"), 1) : 1;
+            if (!vs && !sh && rd <= 7 && bb == 0) return "turbo-fps";
+            if (!vs && !sh && rd <= 11) return "ultra-fps";
+            return "balanced";
+        } catch (Throwable ignored) {
+            return "ultra-fps";
         }
     }
 
@@ -316,6 +340,38 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
                         optionsDirty = true;
                         applied.add("particles");
                     }
+                }
+                if (patch.containsKey("entityDistanceScaling")) {
+                    Object rawEds = patch.get("entityDistanceScaling");
+                    double d = 1.0;
+                    if (rawEds instanceof Number n) d = n.doubleValue();
+                    else if (rawEds instanceof String s) { try { d = Double.parseDouble(s.trim()); } catch (Throwable ignored) {} }
+                    d = Math.max(0.5, Math.min(5.0, d));
+                    if (setSimpleOption(options, "field_24214", d)) {
+                        optionsDirty = true;
+                        applied.add("entityDistanceScaling");
+                    }
+                }
+                if (patch.containsKey("mipmapLevels")) {
+                    int v = clamp(asInt(patch.get("mipmapLevels"), 0), 0, 4);
+                    Object opt = getField(options, "field_1856");
+                    Object cur = opt != null ? invoke0(opt, "method_41753") : null;
+                    if (!Integer.valueOf(v).equals(cur) && setSimpleOptionObj(opt, v)) {
+                        optionsDirty = true;
+                        applied.add("mipmapLevels");
+                    }
+                }
+                if (patch.containsKey("weatherRadius")) {
+                    int v = clamp(asInt(patch.get("weatherRadius"), 5), 3, 10);
+                    if (setSimpleOption(options, "field_63495", v)) {
+                        optionsDirty = true;
+                        applied.add("weatherRadius");
+                    }
+                }
+                if (patch.containsKey("fpsPreset") && patch.get("fpsPreset") instanceof String fp) {
+                    MoonweelHudConfig.fpsPreset = fp.trim();
+                    MoonweelHudConfig.save();
+                    applied.add("fpsPreset:" + fp.trim());
                 }
                 if (patch.containsKey("borderless") && asBool(patch.get("borderless"), false)) {
                     if (setCwbFullscreenMode("BORDERLESS")) {

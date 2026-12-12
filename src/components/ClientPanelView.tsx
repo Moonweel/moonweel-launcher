@@ -17,7 +17,8 @@ import {
   SlidersHorizontal,
   Snowflake,
   Loader2,
-  Sun
+  Sun,
+  Zap
 } from 'lucide-react';
 import { HudConfigData, LauncherSettings, Profile, loaderLabel } from '../types';
 
@@ -157,11 +158,46 @@ const WEATHER_CHIPS = [
   { id: 'thunder', label: 'Fırtına', tw: 'THUNDER' }
 ];
 
-const FPS_PRESETS: { id: 'turbo-fps' | 'ultra-fps' | 'balanced' | 'sky-visual'; title: string; badge: string; desc: string }[] = [
-  { id: 'turbo-fps', title: 'Turbo 1000+ FPS', badge: 'MAKSİMUM', desc: 'Minimum efekt, en düşük gecikme ve maksimum PvP kare hızı.' },
-  { id: 'ultra-fps', title: 'Ultra PvP', badge: 'ÖNERİLEN', desc: 'Yüksek FPS ile net görüş ve özel gökyüzü uyumu.' },
-  { id: 'balanced', title: 'Dengeli', badge: 'STANDART', desc: 'SMP keşif ve günlük oynanış için dengeli kalite.' },
-  { id: 'sky-visual', title: 'Görsel & Gökyüzü', badge: 'HD', desc: 'HD gökyüzü, yıldızlar ve atmosfer efektleri ön planda.' }
+const FPS_PRESETS: {
+  id: 'turbo-fps' | 'ultra-fps' | 'balanced' | 'sky-visual';
+  title: string;
+  badge: string;
+  specs: string;
+  desc: string;
+  image: string;
+}[] = [
+  {
+    id: 'turbo-fps',
+    title: 'Ultra FPS Boost',
+    badge: '1000+ FPS',
+    specs: '6 Chunk · 0 Gölge · Sınırsız',
+    desc: 'Minimum efekt, en düşük gecikme ve maksimum PvP kare hızı.',
+    image: './cards/fps-turbo.jpg'
+  },
+  {
+    id: 'ultra-fps',
+    title: 'Ultra PvP',
+    badge: 'ÖNERİLEN',
+    specs: '10 Chunk · Net Görüş',
+    desc: 'Yüksek FPS ile net görüş ve özel gökyüzü uyumu.',
+    image: './cards/fps-pvp.jpg'
+  },
+  {
+    id: 'balanced',
+    title: 'Dengeli SMP',
+    badge: 'STANDART',
+    specs: '14 Chunk · Dengeli',
+    desc: 'SMP keşif ve günlük oynanış için dengeli kalite.',
+    image: './cards/fps-balanced.jpg'
+  },
+  {
+    id: 'sky-visual',
+    title: 'Görsel & HD Gökyüzü',
+    badge: 'HD',
+    specs: '16 Chunk · Tam Efekt',
+    desc: 'HD gökyüzü, yıldızlar ve atmosfer efektleri ön planda.',
+    image: './cards/fps-visual.jpg'
+  }
 ];
 
 const CORNERS: { id: 'top-right' | 'top-left' | 'bottom-left' | 'bottom-right'; label: string }[] = [
@@ -290,12 +326,29 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
       const r = await window.moonweel.applyGameTweakPreset?.(profile.id, presetId);
       if (r?.ok && r.tweaks) {
         setTweaks(r.tweaks);
-        onNotify('success', `${title} profili uygulandı.`);
+        setHud((prev) => ({ ...prev, fpsPreset: presetId }));
+        onNotify('success', `${title} aktif edildi!`);
       }
     } finally {
       setApplyingPreset(null);
     }
   };
+
+  const detectedFpsPreset: 'turbo-fps' | 'ultra-fps' | 'balanced' | 'sky-visual' = (() => {
+    const saved = hud.fpsPreset;
+    if (saved === 'turbo-fps' || saved === 'ultra-fps' || saved === 'balanced' || saved === 'sky-visual') {
+      return saved;
+    }
+    const rd = Number(tweaks?.renderDistance ?? 10);
+    const vs = Boolean(tweaks?.enableVsync);
+    const sh = Boolean(tweaks?.entityShadows);
+    const bb = Number(tweaks?.biomeBlendRadius ?? 1);
+    if (!vs && !sh && rd <= 7 && bb === 0) return 'turbo-fps';
+    if (!vs && !sh && rd <= 11) return 'ultra-fps';
+    if (sh && rd >= 15) return 'sky-visual';
+    return 'balanced';
+  })();
+  const isTurboFpsOn = detectedFpsPreset === 'turbo-fps';
 
   const toggleModule = (mod: { id: string; title: string; isWidget: boolean }) => {
     if (mod.isWidget) {
@@ -510,6 +563,41 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
           {/* ===================== TAB 2: PVP HUD & TUŞ ATAMALARI ===================== */}
           {tab === 'pvp' && (
             <>
+              {/* Photographic PvP Loadout Studio Hero Banner */}
+              <div className="relative overflow-hidden rounded-2xl border border-sky-400/25 bg-[#081020] min-h-[126px] flex items-center justify-between gap-4 p-5">
+                <img
+                  src="./cards/pvp-hud.jpg"
+                  alt=""
+                  className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#060c18] via-[#060c18]/85 to-[#060c18]/30" />
+                <div className="relative z-10 max-w-[540px] space-y-1.5">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/18 border border-sky-400/40 text-[10px] font-black uppercase tracking-wider text-sky-200">
+                    <Sparkles className="w-3 h-3" />
+                    Native 3D PvP Stüdyosu
+                  </div>
+                  <h2 className="text-[18px] font-black tracking-tight text-white">
+                    Totem, Pearl, Zırh & Özel Nişangah Hepsi Oyunda
+                  </h2>
+                  <p className="text-[12px] text-slate-300 leading-relaxed">
+                    Oyunda <span className="text-sky-300 font-bold">{menuKeyDisplay}</span> basarak 3D ikonlu PvP menüsünü, nişangah stüdyosunu ve sürükle-bırak HUD editörünü açabilirsin.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={applyingPreset !== null}
+                  onClick={() => handlePreset(isTurboFpsOn ? 'ultra-fps' : 'turbo-fps', isTurboFpsOn ? 'Ultra PvP' : 'Ultra FPS Boost')}
+                  className={`relative z-10 shrink-0 h-11 px-4 rounded-xl font-extrabold text-[12.5px] inline-flex items-center gap-2 border transition-all ${
+                    isTurboFpsOn
+                      ? 'bg-sky-500 text-[#03101f] border-sky-300 shadow-[0_0_28px_-4px_rgba(56,189,248,0.9)]'
+                      : 'bg-[#091326]/90 hover:bg-[#10213f] text-sky-200 border-sky-400/40'
+                  }`}
+                >
+                  <Zap className={`w-4 h-4 ${isTurboFpsOn ? 'fill-current' : ''}`} />
+                  {isTurboFpsOn ? 'Ultra FPS Boost: AÇIK' : 'Ultra FPS Boost Aç'}
+                </button>
+              </div>
+
               {/* Keybinds Card */}
               <div className="rounded-2xl bg-[#0a1120] border border-sky-400/20 p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -624,26 +712,102 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
           {/* ===================== TAB 3: FPS & ATMOSFER ===================== */}
           {tab === 'fps' && (
             <>
-              <div className="space-y-3">
-                <h2 className="text-[15px] font-extrabold text-white">Tek Tık FPS Profilleri</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {FPS_PRESETS.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={applyingPreset !== null}
-                      onClick={() => handlePreset(p.id, p.title)}
-                      className="text-left p-4 rounded-2xl bg-[#0a1120] hover:bg-[#0f1a30] border border-white/[0.08] hover:border-accent/55 transition-all space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13.5px] font-extrabold text-white">{p.title}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-accent/15 text-sky-300 text-[9.5px] font-black tracking-wider">
-                          {applyingPreset === p.id ? '...' : p.badge}
+              {/* Master Ultra FPS Boost Banner + 4 Photographic FPS Profile Cards */}
+              <div className="space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[16px] font-black text-white flex items-center gap-2">
+                      Anlık FPS Boost & Profiller
+                      {isTurboFpsOn && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/55 text-[10.5px] font-black text-sky-200 shadow-[0_0_16px_-2px_rgba(56,189,248,0.75)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-sky-300 animate-pulse" />
+                          ULTRA FPS AKTİF
                         </span>
-                      </div>
-                      <p className="text-[11.5px] text-slate-400 leading-relaxed">{p.desc}</p>
-                    </button>
-                  ))}
+                      )}
+                    </h2>
+                    <p className="text-[12px] text-slate-400 mt-0.5">
+                      Aktif çalışan mod mavi ışıkla yanar ve oyun içi F9 menüsüyle anlık senkronize olur.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={applyingPreset !== null}
+                    onClick={() => handlePreset(isTurboFpsOn ? 'ultra-fps' : 'turbo-fps', isTurboFpsOn ? 'Ultra PvP' : 'Ultra FPS Boost')}
+                    className={`h-10 px-4 rounded-xl font-black text-[12.5px] inline-flex items-center gap-2 border transition-all ${
+                      isTurboFpsOn
+                        ? 'bg-gradient-to-r from-sky-400 to-blue-500 text-[#03101f] border-sky-200 shadow-[0_0_30px_-4px_rgba(56,189,248,0.95)]'
+                        : 'bg-[#0a1428] hover:bg-[#102242] text-sky-200 border-sky-400/40 hover:border-sky-300'
+                    }`}
+                  >
+                    <Zap className={`w-4 h-4 ${isTurboFpsOn ? 'fill-current' : ''}`} />
+                    {applyingPreset === 'turbo-fps'
+                      ? 'Uygulanıyor...'
+                      : isTurboFpsOn
+                        ? 'Ultra FPS Boost AÇIK'
+                        : 'Tek Tık FPS Boost'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  {FPS_PRESETS.map((p) => {
+                    const active = detectedFpsPreset === p.id;
+                    const busy = applyingPreset === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        disabled={applyingPreset !== null}
+                        onClick={() => handlePreset(p.id, p.title)}
+                        className={`group relative text-left overflow-hidden rounded-2xl border transition-all duration-200 bg-[#081020] ${
+                          active
+                            ? 'border-sky-400 ring-2 ring-sky-400/50 shadow-[0_0_34px_-6px_rgba(56,189,248,0.85)] -translate-y-0.5'
+                            : 'border-white/[0.08] hover:border-sky-400/45 hover:-translate-y-0.5'
+                        }`}
+                      >
+                        <div className="relative h-[108px] w-full overflow-hidden bg-[#050a14]">
+                          <img
+                            src={p.image}
+                            alt={p.title}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                          <div
+                            className={`absolute inset-0 transition-opacity ${
+                              active
+                                ? 'bg-gradient-to-t from-[#061832] via-sky-500/20 to-sky-400/15'
+                                : 'bg-gradient-to-t from-[#081020] via-black/25 to-black/30'
+                            }`}
+                          />
+                          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-white/15 text-[9.5px] font-black tracking-wider text-sky-200">
+                            {p.badge}
+                          </div>
+                          {active && (
+                            <div className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-sky-400 text-[#03101f] text-[10px] font-black inline-flex items-center gap-1 shadow-[0_0_18px_rgba(56,189,248,0.9)]">
+                              <Check className="w-3 h-3 stroke-[3]" />
+                              AKTİF
+                            </div>
+                          )}
+                          {busy && (
+                            <div className="absolute inset-0 bg-black/55 backdrop-blur-xs flex items-center justify-center gap-2 text-[12px] font-bold text-white">
+                              <Loader2 className="w-4 h-4 animate-spin text-sky-300" />
+                              Uygulanıyor...
+                            </div>
+                          )}
+                        </div>
+                        <div className={`px-3.5 py-3 space-y-1 ${active ? 'bg-gradient-to-b from-[#0b2040] to-[#081428]' : ''}`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13.5px] font-black text-white truncate">{p.title}</span>
+                          </div>
+                          <div className={`text-[10.5px] font-bold ${active ? 'text-sky-300' : 'text-sky-400/80'}`}>
+                            {p.specs}
+                          </div>
+                          <p className="text-[11px] text-slate-400 leading-snug line-clamp-2">{p.desc}</p>
+                        </div>
+                        {active && (
+                          <div className="h-[3px] w-full bg-gradient-to-r from-sky-300 via-sky-400 to-blue-500" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

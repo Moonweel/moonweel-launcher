@@ -8,13 +8,12 @@ import {
   Check,
   Crown,
   Loader2,
-  Layers,
-  Gift,
   Shirt,
   Terminal,
   ArrowUpRight,
   SlidersHorizontal,
-  Sparkles
+  Sparkles,
+  Zap
 } from 'lucide-react';
 import {
   AccountType,
@@ -85,7 +84,44 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [rotX, setRotX] = useState(-4);
   const [rotY, setRotY] = useState(-22);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [ultraFpsActive, setUltraFpsActive] = useState(false);
+  const [togglingFps, setTogglingFps] = useState(false);
   const profilePopRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [hudRes, twRes] = await Promise.all([
+          window.moonweel.readHudConfig?.(activeProfile.id),
+          window.moonweel.getGameTweaks?.(activeProfile.id)
+        ]);
+        if (!alive) return;
+        const fp = hudRes?.hud?.fpsPreset;
+        if (fp) {
+          setUltraFpsActive(fp === 'turbo-fps');
+        } else if (twRes?.ok && twRes.tweaks) {
+          const t = twRes.tweaks;
+          setUltraFpsActive(!t.enableVsync && !t.entityShadows && Number(t.renderDistance ?? 10) <= 7 && Number(t.biomeBlendRadius ?? 1) === 0);
+        }
+      } catch {}
+    })();
+    return () => { alive = false; };
+  }, [activeProfile.id, isRunning]);
+
+  const handleToggleUltraFps = async () => {
+    if (togglingFps) return;
+    setTogglingFps(true);
+    const nextPreset = ultraFpsActive ? 'ultra-fps' : 'turbo-fps';
+    try {
+      const r = await window.moonweel.applyGameTweakPreset?.(activeProfile.id, nextPreset);
+      if (r?.ok) {
+        setUltraFpsActive(nextPreset === 'turbo-fps');
+      }
+    } finally {
+      setTogglingFps(false);
+    }
+  };
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -312,6 +348,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={handleToggleUltraFps}
+                  disabled={togglingFps}
+                  title="Oyun açıkken tek tıkla Ultra FPS Boost aç / kapat"
+                  className={`h-[52px] px-4 rounded-2xl border font-extrabold text-[12.5px] inline-flex items-center justify-center gap-2 transition-all ${
+                    ultraFpsActive
+                      ? 'bg-gradient-to-r from-sky-400 to-blue-500 text-[#03101f] border-sky-200 shadow-[0_0_28px_-4px_rgba(56,189,248,0.9)]'
+                      : 'bg-white/[0.04] hover:bg-sky-500/15 border-sky-400/30 hover:border-sky-300 text-sky-200'
+                  }`}
+                >
+                  <Zap className={`w-4 h-4 ${ultraFpsActive ? 'fill-current' : ''}`} />
+                  <span>{ultraFpsActive ? 'Ultra FPS: AÇIK' : 'FPS Boost'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={onOpenLogs}
                   className="h-[52px] px-5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.1] text-slate-200 text-[13px] font-bold inline-flex items-center gap-2 transition-colors"
                 >
@@ -359,6 +409,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   <Play className="w-3.5 h-3.5 fill-current text-accent transition-transform duration-200 group-hover:translate-x-0.5" />
                   <span>Oyunu Başlat</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleUltraFps}
+                  disabled={togglingFps}
+                  title="Tek tıkla Ultra FPS Boost aç / kapat (oyun açıkken anında etki eder)"
+                  className={`h-[52px] px-4 rounded-2xl border font-extrabold text-[12.5px] inline-flex items-center justify-center gap-2 transition-all ${
+                    ultraFpsActive
+                      ? 'bg-gradient-to-r from-sky-400 to-blue-500 text-[#03101f] border-sky-200 shadow-[0_0_28px_-4px_rgba(56,189,248,0.9)]'
+                      : 'bg-white/[0.04] hover:bg-sky-500/15 border-sky-400/30 hover:border-sky-300 text-sky-200'
+                  }`}
+                >
+                  <Zap className={`w-4 h-4 ${ultraFpsActive ? 'fill-current' : ''}`} />
+                  <span>{ultraFpsActive ? 'Ultra FPS: AÇIK' : 'FPS Boost'}</span>
                 </button>
 
                 <button
@@ -440,28 +505,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </div>
 
-      {/* Bottom Minimal Glass Telemetry Strip */}
-      <footer className="relative z-10 h-[56px] shrink-0 mx-10 lg:mx-14 mb-5 rounded-2xl bg-white/[0.028] border border-white/[0.075] px-5 flex items-center justify-between gap-4 backdrop-blur-md">
+      {/* Bottom Photographic Glass Telemetry Strip */}
+      <footer className="relative z-10 h-[62px] shrink-0 mx-10 lg:mx-14 mb-5 rounded-2xl bg-white/[0.028] border border-white/[0.075] px-4 flex items-center justify-between gap-4 backdrop-blur-md">
         <button
           type="button"
           onClick={onOpenMods}
-          className="flex items-center gap-2.5 text-left hover:text-white transition-colors min-w-0"
+          className="group flex items-center gap-3 text-left hover:text-white transition-colors min-w-0"
         >
-          <Layers className="w-4 h-4 text-accent shrink-0" />
+          <div className="relative w-12 h-9 rounded-lg overflow-hidden border border-sky-400/35 shrink-0 bg-[#060c18]">
+            <img src="./cards/fps-turbo.jpg" alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
+          </div>
           <div className="leading-tight min-w-0">
             <div className="text-[12px] font-bold text-white tabular-nums">{activeModCount} Aktif Mod</div>
-            <div className="text-[10.5px] text-slate-400 truncate">Ultra FPS & Moonweel Engine 2.0</div>
+            <div className="text-[10.5px] text-sky-300/90 truncate">
+              {ultraFpsActive ? '⚡ Ultra FPS Boost Aktif' : 'Ultra FPS & Moonweel Engine 2.0'}
+            </div>
           </div>
         </button>
 
-        <span className="w-px h-6 bg-white/[0.08] shrink-0" />
+        <span className="w-px h-7 bg-white/[0.08] shrink-0" />
 
         <button
           type="button"
           onClick={onOpenReward}
-          className="flex items-center gap-2.5 text-left hover:text-white transition-colors min-w-0"
+          className="group flex items-center gap-3 text-left hover:text-white transition-colors min-w-0"
         >
-          <Gift className={`w-4 h-4 shrink-0 ${claimed ? 'text-emerald-400' : 'text-fuchsia-400'}`} />
+          <div className="relative w-12 h-9 rounded-lg overflow-hidden border border-fuchsia-400/40 shrink-0 bg-[#0f081a]">
+            <img src="./amethyst-hero.jpg" alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
+          </div>
           <div className="leading-tight min-w-0">
             <div className="text-[12px] font-bold text-white">1× Amethyst Key</div>
             <div className="text-[10.5px] text-slate-400 truncate">
@@ -470,15 +542,28 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </button>
 
-        <span className="w-px h-6 bg-white/[0.08] shrink-0 hidden md:block" />
+        <span className="w-px h-7 bg-white/[0.08] shrink-0 hidden md:block" />
 
         {latestNews ? (
           <button
             type="button"
             onClick={() => latestNews.url && window.moonweel.openExternal(latestNews.url)}
-            className="hidden md:flex items-center gap-2.5 text-left hover:text-white transition-colors min-w-0 max-w-[340px]"
+            className="group hidden md:flex items-center gap-3 text-left hover:text-white transition-colors min-w-0 max-w-[340px]"
           >
-            <Sparkles className="w-4 h-4 text-sky-300 shrink-0" />
+            <div className="relative w-12 h-9 rounded-lg overflow-hidden border border-white/15 shrink-0 bg-[#060c18]">
+              {latestNews.image ? (
+                <img
+                  src={latestNews.image}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover group-hover:scale-110 transition-transform"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center">
+                  <Sparkles className="w-4 h-4 text-sky-300" />
+                </div>
+              )}
+            </div>
             <div className="leading-tight min-w-0">
               <div className="text-[12px] font-bold text-white truncate">{latestNews.title}</div>
               <div className="text-[10.5px] text-slate-400 truncate">{latestNews.summary}</div>

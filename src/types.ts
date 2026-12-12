@@ -52,6 +52,7 @@ export interface HudConfigData {
   hudEditorKeyCode: number;
   clientTime: string;
   clientWeather: string;
+  fpsPreset?: string;
   widgets: Record<string, HudWidgetConfig>;
 }
 export type InstanceTab = 'content' | 'files' | 'worlds' | 'logs' | 'reward';
