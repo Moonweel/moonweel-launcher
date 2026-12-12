@@ -519,7 +519,7 @@ final class MoonweelNativeOverlay {
         }
         try {
             class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
-            class_1043 nextTex = new class_1043(() -> "moonweel_album_art", img);
+            class_1043 nextTex = new MoonweelClientBridge.SmoothTexture("moonweel_album_art", img);
             class_1043 prevTex = artTexture;
             tm.method_4616(ART_TEX_ID, nextTex);
             artTexture = nextTex;

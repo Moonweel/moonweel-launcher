@@ -24,3 +24,9 @@
     ${EndIf}
   !endif
 !macroend
+
+!macro customInstall
+  ; Always guarantee Start Menu & Desktop shortcuts survive silent auto-updates
+  CreateShortCut "$SMPROGRAMS\Moonweel Launcher.lnk" "$INSTDIR\Moonweel Launcher.exe" "" "$INSTDIR\resources\icon.ico" 0
+  CreateShortCut "$DESKTOP\Moonweel Launcher.lnk" "$INSTDIR\Moonweel Launcher.exe" "" "$INSTDIR\resources\icon.ico" 0
+!macroend

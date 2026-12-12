@@ -1,5 +1,8 @@
 package net.moonweel.bridge;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.class_1011; // NativeImage
 import net.minecraft.class_1043; // NativeImageBackedTexture
 import net.minecraft.class_1060; // TextureManager
@@ -85,6 +88,19 @@ public final class MoonweelClientBridge {
     private static final Map<String, class_1043> shotTexObjs = new LinkedHashMap<>();
     private static int shotTexSeq = 0;
 
+    /** NativeImageBackedTexture with true GPU LINEAR min+mag filtering and CLAMP_TO_EDGE (eliminates 144p nearest aliasing!). */
+    static final class SmoothTexture extends class_1043 {
+        SmoothTexture(String label, class_1011 img) {
+            super(() -> label, img);
+            try {
+                this.field_63613 = RenderSystem.getSamplerCache().method_75293(
+                        AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
+                        FilterMode.LINEAR, FilterMode.LINEAR, false
+                );
+            } catch (Throwable ignored) {}
+        }
+    }
+
     private static boolean brandLogoTried = false;
     private static class_2960 brandLogoTexId = null;
     private static class_1043 brandLogoTexObj = null;
@@ -119,7 +135,7 @@ public final class MoonweelClientBridge {
                 titleLogoAspect = (float) iw / (float) ih;
             }
             class_2960 id = class_2960.method_60655("moonweel", "title_logo");
-            class_1043 tex = new class_1043(() -> "moonweel_title_logo", img);
+            class_1043 tex = new SmoothTexture("moonweel_title_logo", img);
             tm.method_4616(id, tex);
             titleLogoTexObj = tex;
             titleLogoTexId = id;
@@ -141,7 +157,7 @@ public final class MoonweelClientBridge {
             if (tm == null) return null;
             class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
             class_2960 id = class_2960.method_60655("moonweel", "title_bg");
-            class_1043 tex = new class_1043(() -> "moonweel_title_bg", img);
+            class_1043 tex = new SmoothTexture("moonweel_title_bg", img);
             tm.method_4616(id, tex);
             titleBgTexObj = tex;
             titleBgTexId = id;
@@ -214,7 +230,7 @@ public final class MoonweelClientBridge {
             if (tm == null) return null;
             class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
             class_2960 id = class_2960.method_60655("moonweel", "brand_logo");
-            class_1043 tex = new class_1043(() -> "moonweel_brand_logo", img);
+            class_1043 tex = new SmoothTexture("moonweel_brand_logo", img);
             tm.method_4616(id, tex);
             brandLogoTexObj = tex;
             brandLogoTexId = id;
@@ -306,7 +322,7 @@ public final class MoonweelClientBridge {
             String safeId = item.id.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
             class_2960 texId = class_2960.method_60655("moonweel", "sky_thumb_" + safeId);
             class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
-            class_1043 tex = new class_1043(() -> "moonweel_sky_" + safeId, img);
+            class_1043 tex = new SmoothTexture("moonweel_sky_" + safeId, img);
             class_1043 old = skyTexObjs.put(item.id, tex);
             tm.method_4616(texId, tex);
             skyTexIds.put(item.id, texId);
@@ -377,7 +393,7 @@ public final class MoonweelClientBridge {
             class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
             int seq = ++shotTexSeq;
             class_2960 texId = class_2960.method_60655("moonweel", "shot_" + seq);
-            class_1043 tex = new class_1043(() -> "moonweel_shot_" + seq, img);
+            class_1043 tex = new SmoothTexture("moonweel_shot_" + seq, img);
             tm.method_4616(texId, tex);
             shotTexIds.put(key, texId);
             shotTexObjs.put(key, tex);
