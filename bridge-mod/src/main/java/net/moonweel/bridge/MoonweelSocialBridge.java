@@ -256,12 +256,25 @@ public final class MoonweelSocialBridge {
         return low.equals(selfLower) || activeUsersLower.contains(low);
     }
 
+    private static final int NAME_CACHE_SIZE = 32;
+    private static final class_2561[] nameCacheIn = new class_2561[NAME_CACHE_SIZE];
+    private static final class_2561[] nameCacheOut = new class_2561[NAME_CACHE_SIZE];
+    private static int nameCacheCursor = 0;
+
     private static class_2561 prependBadgeIfMissing(class_2561 original) {
-        String plain = original.getString();
-        if (plain != null && plain.startsWith(BADGE_GLYPH)) {
-            return original;
+        for (int i = 0; i < NAME_CACHE_SIZE; i++) {
+            if (nameCacheIn[i] == original) {
+                return nameCacheOut[i];
+            }
         }
-        return createBadgePrefix().method_10852(original);
+        String plain = original.getString();
+        class_2561 result = (plain != null && plain.startsWith(BADGE_GLYPH))
+                ? original
+                : createBadgePrefix().method_10852(original);
+        nameCacheIn[nameCacheCursor] = original;
+        nameCacheOut[nameCacheCursor] = result;
+        nameCacheCursor = (nameCacheCursor + 1) & (NAME_CACHE_SIZE - 1);
+        return result;
     }
 
     /** Called by PlayerListHudMixin on every TAB row render — O(1) lock-free lookup. */

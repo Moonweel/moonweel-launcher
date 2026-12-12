@@ -66,6 +66,33 @@ public final class MoonweelHudConfig {
     public static volatile int zoomKeyCode = 67;       // GLFW_KEY_C
     public static volatile int hudEditorKeyCode = 0;   // Unbound by default
 
+    // Built-in Custom PvP Crosshair Studio (8 curated presets + full customization)
+    public static volatile boolean crosshairEnabled = false;
+    public static volatile int crosshairStyle = 2;          // 0=Plus, 1=Dot, 2=OpenPlus, 3=PlusDot, 4=Circle, 5=T, 6=X, 7=Chevron
+    public static volatile int crosshairSize = 4;           // 2..10
+    public static volatile int crosshairThickness = 1;      // 1..3
+    public static volatile int crosshairGap = 2;            // 0..8
+    public static volatile boolean crosshairOutline = true;
+    public static volatile boolean crosshairDot = false;
+    public static volatile boolean crosshairTargetRed = true;
+    public static volatile int crosshairColor = 0xFFFFFFFF;
+
+    public static void applyCrosshairPreset(int style) {
+        crosshairEnabled = true;
+        crosshairStyle = Math.max(0, Math.min(7, style));
+        switch (crosshairStyle) {
+            case 0 -> { crosshairSize = 5; crosshairThickness = 1; crosshairGap = 0; crosshairDot = false; crosshairOutline = true; } // Klasik Artı
+            case 1 -> { crosshairSize = 3; crosshairThickness = 2; crosshairGap = 0; crosshairDot = true;  crosshairOutline = true; } // Nokta
+            case 2 -> { crosshairSize = 4; crosshairThickness = 1; crosshairGap = 2; crosshairDot = false; crosshairOutline = true; } // Açık Artı
+            case 3 -> { crosshairSize = 4; crosshairThickness = 1; crosshairGap = 2; crosshairDot = true;  crosshairOutline = true; } // Artı + Nokta
+            case 4 -> { crosshairSize = 4; crosshairThickness = 1; crosshairGap = 2; crosshairDot = true;  crosshairOutline = true; } // Çember
+            case 5 -> { crosshairSize = 4; crosshairThickness = 1; crosshairGap = 2; crosshairDot = false; crosshairOutline = true; } // T-Nişangah
+            case 6 -> { crosshairSize = 4; crosshairThickness = 1; crosshairGap = 1; crosshairDot = false; crosshairOutline = true; } // Çarpı (X)
+            case 7 -> { crosshairSize = 4; crosshairThickness = 1; crosshairGap = 1; crosshairDot = false; crosshairOutline = true; } // Ok (Chevron)
+        }
+        save();
+    }
+
     public static String keyName(int code) {
         if (code <= 0) return "Atanmadı";
         if (code >= 65 && code <= 90) return String.valueOf((char) code);
@@ -184,6 +211,16 @@ public final class MoonweelHudConfig {
             if (root.get("clientTime") instanceof String s && !s.isBlank()) clientTime = s;
             if (root.get("clientWeather") instanceof String s && !s.isBlank()) clientWeather = s;
 
+            crosshairEnabled = asBool(root.get("crosshairEnabled"), crosshairEnabled);
+            crosshairStyle = Math.max(0, Math.min(7, asInt(root.get("crosshairStyle"), crosshairStyle)));
+            crosshairSize = Math.max(2, Math.min(10, asInt(root.get("crosshairSize"), crosshairSize)));
+            crosshairThickness = Math.max(1, Math.min(3, asInt(root.get("crosshairThickness"), crosshairThickness)));
+            crosshairGap = Math.max(0, Math.min(8, asInt(root.get("crosshairGap"), crosshairGap)));
+            crosshairOutline = asBool(root.get("crosshairOutline"), crosshairOutline);
+            crosshairDot = asBool(root.get("crosshairDot"), crosshairDot);
+            crosshairTargetRed = asBool(root.get("crosshairTargetRed"), crosshairTargetRed);
+            crosshairColor = 0xFF000000 | (asInt(root.get("crosshairColor"), crosshairColor) & 0x00FFFFFF);
+
             int fileVer = asInt(root.get("hudVersion"), 1);
             boolean migrateToV2 = fileVer < CURRENT_HUD_VERSION;
 
@@ -231,6 +268,15 @@ public final class MoonweelHudConfig {
             sb.append("  \"hudEditorKeyCode\": ").append(hudEditorKeyCode).append(",\n");
             sb.append("  \"clientTime\": \"").append(esc(clientTime)).append("\",\n");
             sb.append("  \"clientWeather\": \"").append(esc(clientWeather)).append("\",\n");
+            sb.append("  \"crosshairEnabled\": ").append(crosshairEnabled).append(",\n");
+            sb.append("  \"crosshairStyle\": ").append(crosshairStyle).append(",\n");
+            sb.append("  \"crosshairSize\": ").append(crosshairSize).append(",\n");
+            sb.append("  \"crosshairThickness\": ").append(crosshairThickness).append(",\n");
+            sb.append("  \"crosshairGap\": ").append(crosshairGap).append(",\n");
+            sb.append("  \"crosshairOutline\": ").append(crosshairOutline).append(",\n");
+            sb.append("  \"crosshairDot\": ").append(crosshairDot).append(",\n");
+            sb.append("  \"crosshairTargetRed\": ").append(crosshairTargetRed).append(",\n");
+            sb.append("  \"crosshairColor\": ").append(crosshairColor & 0x00FFFFFF).append(",\n");
             sb.append("  \"widgets\": {\n");
             int idx = 0;
             int total = widgets.size();

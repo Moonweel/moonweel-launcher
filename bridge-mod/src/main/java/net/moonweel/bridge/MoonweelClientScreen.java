@@ -33,14 +33,15 @@ public final class MoonweelClientScreen extends class_437 {
     private static final int[] R8 = MoonweelPvpRuntime.buildInsets(8);
 
     private static final int TAB_PVP = 0;
-    private static final int TAB_SKY = 1;
-    private static final int TAB_SPOTIFY = 2;
-    private static final int TAB_ATMOS = 3;
-    private static final int TAB_GALLERY = 4;
-    private static final int TAB_CHAT = 5;
+    private static final int TAB_CROSSHAIR = 1;
+    private static final int TAB_SKY = 2;
+    private static final int TAB_SPOTIFY = 3;
+    private static final int TAB_ATMOS = 4;
+    private static final int TAB_GALLERY = 5;
+    private static final int TAB_CHAT = 6;
 
     private static final String[] TAB_NAMES = new String[] {
-        "PvP & HUD", "Gökyüzü", "Spotify", "Atmosfer", "Galeri", "Sohbet"
+        "PvP & HUD", "Nişangah", "Gökyüzü", "Spotify", "Atmosfer", "Galeri", "Sohbet"
     };
 
     private static int activeTab = TAB_PVP;
@@ -134,7 +135,8 @@ public final class MoonweelClientScreen extends class_437 {
 
     @Override
     public void method_25420(class_332 ctx, int mouseX, int mouseY, float delta) {
-        ctx.method_25294(0, 0, this.field_22789, this.field_22790, 0x90030712);
+        // Lightweight translucent dim without heavy multi-pass Gaussian blur
+        ctx.method_25294(0, 0, this.field_22789, this.field_22790, 0x62030712);
     }
 
     @Override
@@ -144,10 +146,27 @@ public final class MoonweelClientScreen extends class_437 {
         if (mc != null) mc.method_1507(null);
     }
 
-    private int panelW() { return Math.min(526, this.field_22789 - 16); }
-    private int panelH() { return Math.min(318, this.field_22790 - 16); }
-    private int panelX() { return (this.field_22789 - panelW()) / 2; }
-    private int panelY() { return (this.field_22790 - panelH()) / 2; }
+    /** Sleek Lunar/Feather-proportioned responsive UI scale so F9 stays compact & centered even on GUI Scale 3/4. */
+    private float uiScale() {
+        float sx = (this.field_22789 * 0.65f) / 526.0f;
+        float sy = (this.field_22790 * 0.71f) / 318.0f;
+        return Math.max(0.50f, Math.min(1.0f, Math.min(sx, sy)));
+    }
+
+    private double toLocalX(double sx) {
+        float s = uiScale();
+        return (sx - this.field_22789 * 0.5) / s + this.field_22789 * 0.5;
+    }
+
+    private double toLocalY(double sy) {
+        float s = uiScale();
+        return (sy - this.field_22790 * 0.5) / s + this.field_22790 * 0.5;
+    }
+
+    private int panelW() { return 526; }
+    private int panelH() { return 318; }
+    private int panelX() { return (this.field_22789 - 526) / 2; }
+    private int panelY() { return (this.field_22790 - 318) / 2; }
     private int headerH() { return 40; }
     private int railW() { return 104; }
 
@@ -157,15 +176,19 @@ public final class MoonweelClientScreen extends class_437 {
     }
 
     @Override
-    public void method_25394(class_332 ctx, int mouseX, int mouseY, float delta) {
-        this.method_25420(ctx, mouseX, mouseY, delta);
+    public void method_25394(class_332 ctx, int rawMouseX, int rawMouseY, float delta) {
+        this.method_25420(ctx, rawMouseX, rawMouseY, delta);
         class_310 mc = class_310.method_1551();
         if (mc == null) return;
         class_327 font = mc.field_1772;
 
-        float elapsed = Math.min(1.0f, (System.currentTimeMillis() - openedAtMs) / 135.0f);
+        float uis = uiScale();
+        int mouseX = (int) Math.round(toLocalX(rawMouseX));
+        int mouseY = (int) Math.round(toLocalY(rawMouseY));
+
+        float elapsed = Math.min(1.0f, (System.currentTimeMillis() - openedAtMs) / 125.0f);
         float ease = 1.0f - (float) Math.pow(1.0 - elapsed, 3.0);
-        float scale = 0.96f + 0.04f * ease;
+        float scale = uis * (0.95f + 0.05f * ease);
 
         int pw = panelW();
         int ph = panelH();
@@ -176,12 +199,12 @@ public final class MoonweelClientScreen extends class_437 {
 
         Matrix3x2fStack mats = ctx.method_51448();
         mats.pushMatrix();
-        if (scale < 0.999f) {
-            float cx = px + pw / 2.0f;
-            float cy = py + ph / 2.0f;
-            mats.translate(cx, cy);
+        if (Math.abs(scale - 1.0f) > 0.001f) {
+            float pivX = this.field_22789 * 0.5f;
+            float pivY = this.field_22790 * 0.5f;
+            mats.translate(pivX, pivY);
             mats.scale(scale, scale);
-            mats.translate(-cx, -cy);
+            mats.translate(-pivX, -pivY);
         }
 
         // Layered Obsidian-Sapphire glass backdrop with ambient top bloom & soft outer shadow
@@ -262,17 +285,17 @@ public final class MoonweelClientScreen extends class_437 {
 
         boolean spotifyPlaying = MoonweelNativeOverlay.getUiMediaView(mc).playing;
         for (int t = 0; t < TAB_NAMES.length; t++) {
-            drawTabButton(ctx, font, t, px + 8, bodyY + 8 + t * 27, railW - 16, 23, TAB_NAMES[t], activeTab == t, spotifyPlaying, mouseX, mouseY);
+            drawTabButton(ctx, font, t, px + 8, bodyY + 6 + t * 24, railW - 16, 21, TAB_NAMES[t], activeTab == t, spotifyPlaying, mouseX, mouseY);
         }
 
         // Live active launcher pill on rail bottom
         int activeLaunchers = Math.max(1, MoonweelSocialBridge.getActiveCount());
-        int pillY = bodyY + bodyH - 34;
-        MoonweelPvpRuntime.fillRounded(ctx, px + 8, pillY, railW - 16, 26, R6, 0xA8091529);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, px + 8, pillY, railW - 16, 26, R6, 0x4438BDF8);
-        ctx.method_25294(px + 15, pillY + 7, px + 19, pillY + 11, 0xFF34D399);
-        ctx.method_51433(font, activeLaunchers + " Aktif", px + 23, pillY + 5, 0xFFE0F2FE, true);
-        ctx.method_51433(font, "Moonweel Client", px + 15, pillY + 15, 0xFF64748B, false);
+        int pillY = bodyY + bodyH - 32;
+        MoonweelPvpRuntime.fillRounded(ctx, px + 8, pillY, railW - 16, 25, R6, 0xA8091529);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, px + 8, pillY, railW - 16, 25, R6, 0x4438BDF8);
+        ctx.method_25294(px + 14, pillY + 7, px + 18, pillY + 11, 0xFF34D399);
+        ctx.method_51433(font, activeLaunchers + " Aktif", px + 22, pillY + 5, 0xFFE0F2FE, true);
+        ctx.method_51433(font, "Moonweel Client", px + 14, pillY + 15, 0xFF64748B, false);
 
         // Main content region
         int cx = px + railW + 11;
@@ -282,6 +305,7 @@ public final class MoonweelClientScreen extends class_437 {
 
         switch (activeTab) {
             case TAB_PVP -> renderPvpTab(ctx, font, cx, cy, cw, ch, mouseX, mouseY);
+            case TAB_CROSSHAIR -> renderCrosshairTab(ctx, font, cx, cy, cw, ch, mouseX, mouseY);
             case TAB_SKY -> renderSkyTab(ctx, mc, font, cx, cy, cw, ch, mouseX, mouseY);
             case TAB_SPOTIFY -> renderSpotifyTab(ctx, mc, font, cx, cy, cw, ch, mouseX, mouseY);
             case TAB_ATMOS -> renderAtmosTab(ctx, font, cx, cy, cw, ch, mouseX, mouseY);
@@ -325,18 +349,26 @@ public final class MoonweelClientScreen extends class_437 {
         } else if (hov) {
             MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R4, 0x1AFFFFFF);
         }
-        int iconCol = active ? 0xFF38BDF8 : (tabIdx == TAB_SPOTIFY && spotifyPlaying ? 0xFF1DB954 : (hov ? 0xFFE2E8F0 : 0xFF64748B));
-        drawTabIcon(ctx, tabIdx, x + 7, y + 7, iconCol);
-        ctx.method_51433(font, label, x + 21, y + 7, active ? 0xFFFFFFFF : (hov ? 0xFFE2E8F0 : 0xFF94A3B8), active);
+        int iconCol = active ? 0xFF38BDF8 : (tabIdx == TAB_SPOTIFY && spotifyPlaying ? 0xFF1DB954 : (tabIdx == TAB_CROSSHAIR && MoonweelHudConfig.crosshairEnabled ? 0xFF38BDF8 : (hov ? 0xFFE2E8F0 : 0xFF64748B)));
+        drawTabIcon(ctx, tabIdx, x + 7, y + (h - 9) / 2, iconCol);
+        ctx.method_51433(font, label, x + 21, y + (h - 8) / 2, active ? 0xFFFFFFFF : (hov ? 0xFFE2E8F0 : 0xFF94A3B8), active);
         if (tabIdx == TAB_SPOTIFY && spotifyPlaying) {
-            ctx.method_25294(x + w - 6, y + 10, x + w - 3, y + 13, 0xFF1DB954);
+            ctx.method_25294(x + w - 6, y + (h - 3) / 2, x + w - 3, y + (h - 3) / 2 + 3, 0xFF1DB954);
+        } else if (tabIdx == TAB_CROSSHAIR && MoonweelHudConfig.crosshairEnabled) {
+            ctx.method_25294(x + w - 6, y + (h - 3) / 2, x + w - 3, y + (h - 3) / 2 + 3, 0xFF38BDF8);
         }
     }
 
     /** Crisp 9x9 minimalist pixel-vector icons for the F9 navigation rail. */
     private static void drawTabIcon(class_332 ctx, int tabIdx, int x, int y, int col) {
         switch (tabIdx) {
-            case TAB_PVP -> { // Crosshair
+            case TAB_PVP -> { // 4-tile HUD grid
+                ctx.method_25294(x + 1, y + 1, x + 4, y + 4, col);
+                ctx.method_25294(x + 5, y + 1, x + 8, y + 4, col);
+                ctx.method_25294(x + 1, y + 5, x + 4, y + 8, col);
+                ctx.method_25294(x + 5, y + 5, x + 8, y + 8, col);
+            }
+            case TAB_CROSSHAIR -> { // Tactical Crosshair
                 ctx.method_25294(x + 4, y, x + 5, y + 3, col);
                 ctx.method_25294(x + 4, y + 6, x + 5, y + 9, col);
                 ctx.method_25294(x, y + 4, x + 3, y + 5, col);
@@ -528,7 +560,142 @@ public final class MoonweelClientScreen extends class_437 {
         ctx.method_51433(font, clipped, badgeX + (badgeW - cw2) / 2, txtY, listening ? 0xFFFFFFFF : 0xFF38BDF8, true);
     }
 
-    // ==================== TAB 2: GÖKYÜZÜ (REAL GPU THUMBNAILS) ====================
+    // ==================== TAB 2: ÖZEL NİŞANGAH (CROSSHAIR STUDIO) ====================
+    private void renderCrosshairTab(class_332 ctx, class_327 font, int x, int y, int w, int h, int mx, int my) {
+        boolean on = MoonweelHudConfig.crosshairEnabled;
+        ctx.method_51433(font, "Özel PvP Nişangah Stüdyosu", x, y + 3, 0xFFFFFFFF, true);
+
+        // Top-right master toggle pill
+        int togW = 112;
+        drawCompactToggle(ctx, font, x + w - togW, y - 1, togW, 18, on ? "Nişangah Açık" : "Nişangah Kapalı", on, mx, my);
+
+        int topY = y + 22;
+        int leftW = 142;
+        int rightX = x + leftW + 8;
+        int rightW = w - leftW - 8;
+
+        // LEFT: Live 2x Crosshair Preview Stage (sky-to-horizon PvP contrast backdrop)
+        int prevH = 104;
+        MoonweelPvpRuntime.fillRounded(ctx, x, topY, leftW, prevH, R6, 0xFF0A1428);
+        ctx.method_25296(x + 2, topY + 2, x + leftW - 2, topY + prevH / 2 + 8, 0xFF1D4E89, 0xFF5FA8D3);
+        ctx.method_25296(x + 2, topY + prevH / 2 + 8, x + leftW - 2, topY + prevH - 2, 0xFF283747, 0xFF0B1320);
+        // Subtle horizon grid lines so contrast is clear
+        ctx.method_25294(x + 2, topY + prevH / 2 + 8, x + leftW - 2, topY + prevH / 2 + 9, 0x44FFFFFF);
+        ctx.method_25294(x + leftW / 2, topY + 6, x + leftW / 2 + 1, topY + prevH - 6, 0x18FFFFFF);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, topY, leftW, prevH, R6, on ? 0x8838BDF8 : 0x30FFFFFF);
+
+        // Label badge inside preview
+        Matrix3x2fStack mats = ctx.method_51448();
+        MoonweelPvpRuntime.fillRounded(ctx, x + 5, topY + 5, 58, 11, R4, 0xB8040812);
+        mats.pushMatrix();
+        mats.translate(x + 9, topY + 7.5f);
+        mats.scale(0.66f, 0.66f);
+        ctx.method_51433(font, "CANLI ÖNİZLEME", 0, 0, 0xFF7DD3FC, false);
+        mats.popMatrix();
+
+        // Draw live crosshair scaled 2x at center of preview stage
+        int pcx = x + leftW / 2;
+        int pcy = topY + prevH / 2 + 2;
+        mats.pushMatrix();
+        mats.translate(pcx, pcy);
+        mats.scale(2.0f, 2.0f);
+        MoonweelCrosshairRenderer.drawCrosshair(
+                ctx, 0, 0,
+                MoonweelHudConfig.crosshairStyle,
+                MoonweelHudConfig.crosshairSize,
+                MoonweelHudConfig.crosshairThickness,
+                MoonweelHudConfig.crosshairGap,
+                MoonweelHudConfig.crosshairOutline,
+                MoonweelHudConfig.crosshairDot,
+                MoonweelHudConfig.crosshairColor
+        );
+        mats.popMatrix();
+
+        // LEFT BOTTOM: 8 Color Swatches (4x2) + Outline & Target Red toggles
+        int colLblY = topY + prevH + 6;
+        ctx.method_51433(font, "Nişangah Rengi", x, colLblY, 0xFF94A3B8, false);
+        int swY = colLblY + 11;
+        int swCols = 8;
+        int swGap = 3;
+        int swSize = (leftW - swGap * (swCols - 1)) / swCols;
+        for (int i = 0; i < MoonweelCrosshairRenderer.COLOR_PALETTE.length; i++) {
+            int c = MoonweelCrosshairRenderer.COLOR_PALETTE[i];
+            int sx = x + i * (swSize + swGap);
+            boolean sel = (MoonweelHudConfig.crosshairColor & 0x00FFFFFF) == (c & 0x00FFFFFF);
+            boolean hov = hit(mx, my, sx, swY, swSize, 16);
+            MoonweelPvpRuntime.fillRounded(ctx, sx, swY, swSize, 16, R4, c);
+            MoonweelPvpRuntime.drawRoundedBorder(ctx, sx, swY, swSize, 16, R4, sel ? 0xFF38BDF8 : (hov ? 0xCCFFFFFF : 0x44FFFFFF));
+            if (sel) {
+                ctx.method_25294(sx + swSize / 2 - 2, swY + 6, sx + swSize / 2 + 2, swY + 10, (c & 0x00FFFFFF) == 0xFFFFFF ? 0xFF0EA5E9 : 0xFFFFFFFF);
+            }
+        }
+
+        int togY1 = swY + 21;
+        drawCompactToggle(ctx, font, x, togY1, leftW, 20, "Dış Çizgi (Netlik)", MoonweelHudConfig.crosshairOutline, mx, my);
+        drawCompactToggle(ctx, font, x, togY1 + 24, leftW, 20, "Hedef Kırmızı", MoonweelHudConfig.crosshairTargetRed, mx, my);
+        drawCompactToggle(ctx, font, x, togY1 + 48, leftW, 20, "Merkez Nokta", MoonweelHudConfig.crosshairDot, mx, my);
+
+        // RIGHT: 8 Curated Visual Crosshair Presets (4x2 grid)
+        int cols = 4, gapX = 5, gapY = 5;
+        int cardW = (rightW - gapX * (cols - 1)) / cols;
+        int cardH = 62;
+        for (int i = 0; i < MoonweelCrosshairRenderer.STYLE_NAMES.length; i++) {
+            int bx = rightX + (i % cols) * (cardW + gapX);
+            int by = topY + (i / cols) * (cardH + gapY);
+            boolean active = on && MoonweelHudConfig.crosshairStyle == i;
+            boolean hov = hit(mx, my, bx, by, cardW, cardH);
+
+            int bg = active ? 0xD8112746 : (hov ? 0xCC131F36 : 0xB0091120);
+            int border = active ? 0xFF38BDF8 : (hov ? 0x7738BDF8 : 0x26FFFFFF);
+            MoonweelPvpRuntime.fillRounded(ctx, bx, by, cardW, cardH, R6, bg);
+            MoonweelPvpRuntime.drawRoundedBorder(ctx, bx, by, cardW, cardH, R6, border);
+            if (active) ctx.method_25294(bx + 6, by, bx + cardW - 6, by + 1, 0xFF7DD3FC);
+
+            // Mini crisp preview of preset i
+            int mcx = bx + cardW / 2;
+            int mcy = by + 23;
+            int pGap = (i == 0 || i == 1) ? 0 : (i == 6 || i == 7 ? 1 : 2);
+            boolean pDot = (i == 1 || i == 3 || i == 4);
+            MoonweelCrosshairRenderer.drawCrosshair(
+                    ctx, mcx, mcy, i, 4, (i == 1 ? 2 : 1), pGap, true, pDot,
+                    active ? MoonweelHudConfig.crosshairColor : 0xFFE2E8F0
+            );
+
+            // Compact centered preset name
+            String nm = MoonweelCrosshairRenderer.STYLE_NAMES[i];
+            mats.pushMatrix();
+            int nw = font.method_1727(nm);
+            float sc = Math.min(0.76f, (cardW - 6f) / Math.max(1f, nw));
+            mats.translate(bx + (cardW - nw * sc) / 2f, by + cardH - 13f);
+            mats.scale(sc, sc);
+            ctx.method_51433(font, nm, 0, 0, active ? 0xFF7DD3FC : 0xFFCBD5E1, active);
+            mats.popMatrix();
+        }
+
+        // RIGHT BOTTOM: 3 Precision Steppers (Boyut / Kalınlık / Boşluk)
+        int stepY = topY + 2 * (cardH + gapY) + 6;
+        ctx.method_51433(font, "Hassas Ayarlar", rightX, stepY, 0xFF94A3B8, false);
+        int rowY = stepY + 12;
+        int stGap = 6;
+        int stW = (rightW - stGap * 2) / 3;
+        drawStepperBox(ctx, font, rightX, rowY, stW, 38, "Boyut", String.valueOf(MoonweelHudConfig.crosshairSize), mx, my);
+        drawStepperBox(ctx, font, rightX + stW + stGap, rowY, stW, 38, "Kalınlık", String.valueOf(MoonweelHudConfig.crosshairThickness), mx, my);
+        drawStepperBox(ctx, font, rightX + (stW + stGap) * 2, rowY, stW, 38, "Boşluk", String.valueOf(MoonweelHudConfig.crosshairGap), mx, my);
+    }
+
+    private void drawStepperBox(class_332 ctx, class_327 font, int x, int y, int w, int h, String label, String val, int mx, int my) {
+        MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R6, 0xAA091120);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, y, w, h, R6, 0x26FFFFFF);
+        int lw = font.method_1727(label);
+        ctx.method_51433(font, label, x + (w - lw) / 2, y + 4, 0xFF94A3B8, false);
+        int btnY = y + 17;
+        drawPillChip(ctx, font, x + 4, btnY, 18, 16, "-", false, mx, my);
+        int vw = font.method_1727(val);
+        ctx.method_51433(font, val, x + (w - vw) / 2, btnY + 4, 0xFFFFFFFF, true);
+        drawPillChip(ctx, font, x + w - 22, btnY, 18, 16, "+", false, mx, my);
+    }
+
+    // ==================== TAB 3: GÖKYÜZÜ (REAL GPU THUMBNAILS) ====================
     private void renderSkyTab(class_332 ctx, class_310 mc, class_327 font, int x, int y, int w, int h, int mx, int my) {
         List<MoonweelClientBridge.SkyItem> skies = MoonweelClientBridge.getSkies();
         String activeFn = MoonweelClientBridge.getActiveSkyFilename();
@@ -993,8 +1160,8 @@ public final class MoonweelClientScreen extends class_437 {
     // ==================== INPUT HANDLING ====================
     @Override
     public boolean method_25402(class_11909 click, boolean doubled) {
-        double mx = click.comp_4798();
-        double my = click.comp_4799();
+        double mx = toLocalX(click.comp_4798());
+        double my = toLocalY(click.comp_4799());
         if (click.method_74245() != 0) return super.method_25402(click, doubled);
 
         int pw = panelW();
@@ -1020,11 +1187,11 @@ public final class MoonweelClientScreen extends class_437 {
             return true;
         }
 
-        // Left rail tabs
+        // Left rail tabs (7 tabs, 24px stride)
         int railW = railW();
         int bodyY = py + headerH() + 1;
         for (int t = 0; t < TAB_NAMES.length; t++) {
-            if (hit(mx, my, px + 8, bodyY + 8 + t * 27, railW - 16, 23)) {
+            if (hit(mx, my, px + 8, bodyY + 6 + t * 24, railW - 16, 21)) {
                 activeTab = t;
                 previewShot = null;
                 capturingKeybind = null;
@@ -1040,6 +1207,7 @@ public final class MoonweelClientScreen extends class_437 {
 
         switch (activeTab) {
             case TAB_PVP -> { return handlePvpClick(mx, my, cx, cy, cw, ch); }
+            case TAB_CROSSHAIR -> { return handleCrosshairClick(mx, my, cx, cy, cw, ch); }
             case TAB_SKY -> { return handleSkyClick(mx, my, cx, cy, cw, ch); }
             case TAB_SPOTIFY -> { return handleSpotifyClick(mx, my, cx, cy, cw); }
             case TAB_ATMOS -> { return handleAtmosClick(mx, my, cx, cy, cw); }
@@ -1054,6 +1222,110 @@ public final class MoonweelClientScreen extends class_437 {
             }
         }
         return super.method_25402(click, doubled);
+    }
+
+    private boolean handleCrosshairClick(double mx, double my, int cx, int cy, int cw, int ch) {
+        int togW = 112;
+        if (hit(mx, my, cx + cw - togW, cy - 1, togW, 18)) {
+            MoonweelHudConfig.crosshairEnabled = !MoonweelHudConfig.crosshairEnabled;
+            MoonweelHudConfig.save();
+            toast("Özel Nişangah " + (MoonweelHudConfig.crosshairEnabled ? "açıldı." : "kapatıldı."));
+            return true;
+        }
+
+        int topY = cy + 22;
+        int leftW = 142;
+        int rightX = cx + leftW + 8;
+        int rightW = cw - leftW - 8;
+
+        // Color swatches
+        int swY = topY + 104 + 6 + 11;
+        int swCols = 8, swGap = 3;
+        int swSize = (leftW - swGap * (swCols - 1)) / swCols;
+        for (int i = 0; i < MoonweelCrosshairRenderer.COLOR_PALETTE.length; i++) {
+            int sx = cx + i * (swSize + swGap);
+            if (hit(mx, my, sx, swY, swSize, 16)) {
+                MoonweelHudConfig.crosshairColor = MoonweelCrosshairRenderer.COLOR_PALETTE[i];
+                MoonweelHudConfig.crosshairEnabled = true;
+                MoonweelHudConfig.save();
+                toast("Nişangah rengi güncellendi.");
+                return true;
+            }
+        }
+
+        // Left bottom toggles
+        int togY1 = swY + 21;
+        if (hit(mx, my, cx, togY1, leftW, 20)) {
+            MoonweelHudConfig.crosshairOutline = !MoonweelHudConfig.crosshairOutline;
+            MoonweelHudConfig.save();
+            return true;
+        }
+        if (hit(mx, my, cx, togY1 + 24, leftW, 20)) {
+            MoonweelHudConfig.crosshairTargetRed = !MoonweelHudConfig.crosshairTargetRed;
+            MoonweelHudConfig.save();
+            return true;
+        }
+        if (hit(mx, my, cx, togY1 + 48, leftW, 20)) {
+            MoonweelHudConfig.crosshairDot = !MoonweelHudConfig.crosshairDot;
+            MoonweelHudConfig.save();
+            return true;
+        }
+
+        // 8 Preset cards
+        int cols = 4, gapX = 5, gapY = 5;
+        int cardW = (rightW - gapX * (cols - 1)) / cols;
+        int cardH = 62;
+        for (int i = 0; i < MoonweelCrosshairRenderer.STYLE_NAMES.length; i++) {
+            int bx = rightX + (i % cols) * (cardW + gapX);
+            int by = topY + (i / cols) * (cardH + gapY);
+            if (hit(mx, my, bx, by, cardW, cardH)) {
+                MoonweelHudConfig.applyCrosshairPreset(i);
+                toast(MoonweelCrosshairRenderer.STYLE_NAMES[i] + " seçildi.");
+                return true;
+            }
+        }
+
+        // 3 Precision Steppers
+        int rowY = topY + 2 * (cardH + gapY) + 6 + 12;
+        int btnY = rowY + 17;
+        int stGap = 6;
+        int stW = (rightW - stGap * 2) / 3;
+        // Boyut
+        if (hit(mx, my, rightX + 4, btnY, 18, 16)) {
+            MoonweelHudConfig.crosshairSize = Math.max(2, MoonweelHudConfig.crosshairSize - 1);
+            MoonweelHudConfig.save();
+            return true;
+        }
+        if (hit(mx, my, rightX + stW - 22, btnY, 18, 16)) {
+            MoonweelHudConfig.crosshairSize = Math.min(10, MoonweelHudConfig.crosshairSize + 1);
+            MoonweelHudConfig.save();
+            return true;
+        }
+        // Kalınlık
+        int x2 = rightX + stW + stGap;
+        if (hit(mx, my, x2 + 4, btnY, 18, 16)) {
+            MoonweelHudConfig.crosshairThickness = Math.max(1, MoonweelHudConfig.crosshairThickness - 1);
+            MoonweelHudConfig.save();
+            return true;
+        }
+        if (hit(mx, my, x2 + stW - 22, btnY, 18, 16)) {
+            MoonweelHudConfig.crosshairThickness = Math.min(3, MoonweelHudConfig.crosshairThickness + 1);
+            MoonweelHudConfig.save();
+            return true;
+        }
+        // Boşluk
+        int x3 = rightX + (stW + stGap) * 2;
+        if (hit(mx, my, x3 + 4, btnY, 18, 16)) {
+            MoonweelHudConfig.crosshairGap = Math.max(0, MoonweelHudConfig.crosshairGap - 1);
+            MoonweelHudConfig.save();
+            return true;
+        }
+        if (hit(mx, my, x3 + stW - 22, btnY, 18, 16)) {
+            MoonweelHudConfig.crosshairGap = Math.min(8, MoonweelHudConfig.crosshairGap + 1);
+            MoonweelHudConfig.save();
+            return true;
+        }
+        return false;
     }
 
     private boolean handlePvpClick(double mx, double my, int cx, int cy, int cw, int ch) {

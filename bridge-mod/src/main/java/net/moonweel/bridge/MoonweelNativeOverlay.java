@@ -663,6 +663,7 @@ final class MoonweelNativeOverlay {
     private static final float[] SNOW_SWAY = new float[SNOW_COUNT];
     private static final int[] SNOW_SIZE = new int[SNOW_COUNT];
     private static final int[] SNOW_RGB = new int[SNOW_COUNT];
+    private static final float[] SNOW_SIN_LUT = new float[256];
     static {
         long st = 20261231L;
         for (int i = 0; i < SNOW_COUNT; i++) {
@@ -677,6 +678,9 @@ final class MoonweelNativeOverlay {
             SNOW_SIZE[i] = (i % 4 == 0) ? 2 : 1;
             SNOW_RGB[i] = (i % 3 == 0) ? 0xBAE6FD : 0xF8FAFC;
         }
+        for (int i = 0; i < 256; i++) {
+            SNOW_SIN_LUT[i] = (float) Math.sin((i / 256.0) * Math.PI * 2.0);
+        }
     }
 
     private static void drawWinterSnow(class_332 ctx, int sw, int sh, long nowMs) {
@@ -690,7 +694,8 @@ final class MoonweelNativeOverlay {
             float yNorm = (SNOW_PHASE[i] + tSec * SNOW_SPEED[i]) % 1.0f;
             int y = (int) (yNorm * (sh + 12)) - 6;
             if (y < 0 || y >= sh - 24) continue;
-            float drift = (float) Math.sin(tSec * (0.65f + (i % 4) * 0.22f) + SNOW_PHASE[i] * 6.28318f) * SNOW_SWAY[i];
+            int lutIdx = ((int) ((tSec * (0.103f + (i & 3) * 0.035f) + SNOW_PHASE[i]) * 256.0f)) & 255;
+            float drift = SNOW_SIN_LUT[lutIdx] * SNOW_SWAY[i];
             int x = (int) (SNOW_X[i] * sw + drift);
             if (x < 0) x += sw;
             else if (x >= sw) x -= sw;

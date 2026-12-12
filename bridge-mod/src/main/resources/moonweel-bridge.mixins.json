@@ -8,6 +8,7 @@
     "PlayerListHudMixin",
     "PlayerEntityRendererMixin",
     "GameRendererMixin",
+    "InGameHudMixin",
     "SkyboxifyUvMixin"
   ],
   "injectors": {

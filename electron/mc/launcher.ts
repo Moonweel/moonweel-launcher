@@ -33,7 +33,7 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-2.5.0.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-2.6.0.jar';
 
 function supportsLiveBridge(mcVersion: string): boolean {
   const parts = mcVersion.split('.').map((x) => parseInt(x, 10) || 0);
@@ -520,9 +520,15 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
       se.render_settings.fog_settings.atmospheric.cloud_fog_percent = 0;
       se.particle_settings = se.particle_settings || {};
       se.particle_settings.rain_splash = false;
+      se.particle_settings.block_breaking = false;
       se.particle_settings.bubble = false;
       se.particle_settings.water_drip = false;
       se.particle_settings.smoke = false;
+      se.animation_settings = se.animation_settings || {};
+      se.animation_settings.sculk_sensor = false;
+      se.extra_settings = se.extra_settings || {};
+      se.extra_settings.recipe_toast = false;
+      se.extra_settings.tutorial_toast = false;
       fs.writeFileSync(sePath, JSON.stringify(se, null, 2) + '\n', 'utf8');
     }
   } catch {}
@@ -1485,9 +1491,26 @@ export async function launchProfile(
     healDynamicFpsConfig(instanceDir);
     if (cfg.settings.fpsPreset === 'ultra') {
       try {
-        const boostMarker = path.join(instanceDir, 'config', '.mw-fps-boost-v308');
+        const boostMarker = path.join(instanceDir, 'config', '.mw-fps-boost-v309');
         if (!fs.existsSync(boostMarker)) {
           applyUltraFpsModConfigs(instanceDir);
+          // Write high-FPS ModernFix tuning if not yet configured
+          const mfPath = path.join(instanceDir, 'config', 'modernfix-mixins.properties');
+          if (!fs.existsSync(mfPath)) {
+            fs.mkdirSync(path.join(instanceDir, 'config'), { recursive: true });
+            fs.writeFileSync(
+              mfPath,
+              [
+                '# Moonweel Ultra FPS ModernFix defaults',
+                'mixin.perf.dynamic_resources=true',
+                'mixin.perf.faster_item_rendering=true',
+                'mixin.perf.deduplicate_location=true',
+                'mixin.perf.compact_bit_storage=true',
+                'mixin.perf.clear_mixin_classinfo=true'
+              ].join('\n') + '\n',
+              'utf8'
+            );
+          }
           // Safely unlock FPS-killing defaults (V-Sync, FPS cap, clouds, shadows, AO, mipmaps, huge render distance)
           // on existing options.txt without touching keybinds, FOV, sensitivity, volume, language, or resource packs.
           const optP = path.join(instanceDir, 'options.txt');
@@ -1534,13 +1557,13 @@ export async function launchProfile(
           }
           fs.mkdirSync(path.join(instanceDir, 'config'), { recursive: true });
           fs.writeFileSync(boostMarker, new Date().toISOString() + '\n', 'utf8');
-          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru v3.0.8 (V-Sync/FPS kilidi kapalı · Sodium paralel chunk · EntityCulling · ImmediatelyFast · Mipmap 0) uygulandı.');
+          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru v3.0.9 (ModernFix + ScalableLux + Sodium Extra + Mipmap 0) uygulandı.');
         }
       } catch {}
     }
-    // Non-blocking background install of core zero-conflict 1.21.11 FPS mods (ScalableLux + Fast-IP-Ping) if not installed or disabled
+    // Non-blocking background install of core zero-conflict 1.21.11 FPS mods (ModernFix + ScalableLux + Fast-IP-Ping + No-Telemetry)
     if (profile.loader === 'fabric' && profile.mcVersion === '1.21.11') {
-      const coreFpsMarker = path.join(instanceDir, 'config', '.mw-core-fps-mods-v308');
+      const coreFpsMarker = path.join(instanceDir, 'config', '.mw-core-fps-mods-v309');
       if (!fs.existsSync(coreFpsMarker)) {
         (async () => {
           try {
@@ -1548,7 +1571,9 @@ export async function launchProfile(
             const existing = fs.existsSync(modsDir) ? fs.readdirSync(modsDir).map((f) => f.toLowerCase()) : [];
             const wanted = [
               { slug: 'scalablelux', match: 'scalablelux' },
-              { slug: 'fast-ip-ping', match: 'fast-ip-ping' }
+              { slug: 'fast-ip-ping', match: 'fast-ip-ping' },
+              { slug: 'modernfix-mvus', match: 'modernfix' },
+              { slug: 'no-telemetry', match: 'no-telemetry' }
             ];
             for (const w of wanted) {
               if (existing.some((f) => f.includes(w.match))) continue;
