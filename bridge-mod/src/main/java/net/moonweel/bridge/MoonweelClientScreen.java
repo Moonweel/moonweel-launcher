@@ -251,7 +251,7 @@ public final class MoonweelClientScreen extends class_437 {
         String foot;
         int footCol;
         if (capturingKeybind != null) {
-            foot = "Yeni tuşa bas  ·  Sıfırla: Backspace  ·  İptal: ESC";
+            foot = "Yeni tuşa bas  ·  Sıfırla / Kaldır: ESC";
             footCol = 0xFFFBBF24;
         } else if (System.currentTimeMillis() < feedbackUntilMs) {
             foot = feedbackToast;
@@ -259,8 +259,12 @@ public final class MoonweelClientScreen extends class_437 {
         } else {
             String mk = MoonweelHudConfig.keyName(MoonweelHudConfig.menuKeyCode);
             String menuHint = MoonweelHudConfig.menuKeyCode == GLFW.GLFW_KEY_F9 ? "Sağ Shift / F9" : mk;
-            String zk = MoonweelHudConfig.keyName(MoonweelHudConfig.zoomKeyCode);
-            foot = menuHint + ": Menü  ·  " + zk + ": Optic Zoom  ·  ESC: Kapat";
+            if (MoonweelHudConfig.zoomKeyCode > 0) {
+                String zk = MoonweelHudConfig.keyName(MoonweelHudConfig.zoomKeyCode);
+                foot = menuHint + ": Menü  ·  " + zk + ": Optic Zoom  ·  ESC: Kapat";
+            } else {
+                foot = menuHint + ": Menü  ·  ESC: Kapat";
+            }
             footCol = 0xFF64748B;
         }
         ctx.method_51433(font, foot, px + 12, footY + 6, footCol, false);
@@ -385,7 +389,7 @@ public final class MoonweelClientScreen extends class_437 {
         // Bottom Keybinds Strip (Menü / Optic Zoom / HUD Editör) — always pinned cleanly inside panel
         int ky = Math.min(y + 5 * (cardH + gapY) + 2, y + h - 35);
         ctx.method_51433(font, "Tuş Atamaları", x, ky, 0xFF94A3B8, false);
-        String kbHint = capturingKeybind != null ? "Yeni tuşa bas (ESC: İptal · Backspace: Sıfırla)" : "Değiştirmek için tuş kutusuna tıkla";
+        String kbHint = capturingKeybind != null ? "Yeni tuşa bas (Sıfırla: ESC)" : "Değiştirmek için tuşa tıkla · Sıfırla: ESC";
         int hw = font.method_1727(kbHint);
         ctx.method_51433(font, kbHint, x + w - hw, ky, capturingKeybind != null ? 0xFFFBBF24 : 0xFF64748B, false);
 
@@ -1386,24 +1390,19 @@ public final class MoonweelClientScreen extends class_437 {
     public boolean method_25404(class_11908 input) {
         int key = input.comp_4795();
         if (capturingKeybind != null) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
-                capturingKeybind = null;
-                toast("Tuş ataması iptal edildi.");
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE) {
+            if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE) {
                 switch (capturingKeybind) {
                     case "menu" -> {
                         MoonweelHudConfig.menuKeyCode = GLFW.GLFW_KEY_F9;
-                        toast("Menü tuşu varsayılana sıfırlandı (F9).");
+                        toast("Menü tuşu sıfırlandı (Sağ Shift / F9).");
                     }
                     case "zoom" -> {
-                        MoonweelHudConfig.zoomKeyCode = GLFW.GLFW_KEY_C;
-                        toast("Zoom tuşu varsayılana sıfırlandı (C).");
+                        MoonweelHudConfig.zoomKeyCode = 0;
+                        toast("Optic Zoom tuşu sıfırlandı (Atanmadı).");
                     }
                     case "hud" -> {
                         MoonweelHudConfig.hudEditorKeyCode = 0;
-                        toast("HUD Editör kısayolu kaldırıldı.");
+                        toast("HUD Editör tuşu sıfırlandı (Atanmadı).");
                     }
                 }
                 capturingKeybind = null;

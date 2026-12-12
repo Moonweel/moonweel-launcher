@@ -167,9 +167,9 @@ public final class MoonweelPvpRuntime {
             }
             prevHudEditorKeyDown = hudKeyDown;
 
-            // 2. Optic Zoom (hold custom bound zoom key while no screen is open)
-            int zk = MoonweelHudConfig.zoomKeyCode > 0 ? MoonweelHudConfig.zoomKeyCode : GLFW.GLFW_KEY_C;
-            zoomHeld = noScreen && mc.field_1687 != null && MoonweelHudConfig.zoomEnabled && isGlfwKeyDown(handle, zk);
+            // 2. Optic Zoom (hold custom bound zoom key while no screen is open; 0 = unbound)
+            int zk = MoonweelHudConfig.zoomKeyCode;
+            zoomHeld = noScreen && mc.field_1687 != null && MoonweelHudConfig.zoomEnabled && zk > 0 && isGlfwKeyDown(handle, zk);
 
             // 3. Toggle Sprint (vanilla-safe keybind latch)
             class_315 opts = mc.field_1690;

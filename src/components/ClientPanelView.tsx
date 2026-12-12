@@ -241,14 +241,10 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (e.code === 'Escape') {
-        setCapturing(null);
-        return;
-      }
-      if (e.code === 'Backspace' || e.code === 'Delete') {
-        if (capturing === 'menu') saveHud({ menuKeyCode: 298 }, 'Menü tuşu varsayılana sıfırlandı (F9).');
-        else if (capturing === 'zoom') saveHud({ zoomKeyCode: 67 }, 'Optic Zoom tuşu varsayılana sıfırlandı (C).');
-        else saveHud({ hudEditorKeyCode: 0 }, 'HUD Editör kısayolu kaldırıldı.');
+      if (e.code === 'Escape' || e.code === 'Backspace' || e.code === 'Delete') {
+        if (capturing === 'menu') saveHud({ menuKeyCode: 298 }, 'Menü tuşu sıfırlandı (Sağ Shift / F9).');
+        else if (capturing === 'zoom') saveHud({ zoomKeyCode: 0 }, 'Optic Zoom tuşu sıfırlandı (Atanmadı).');
+        else saveHud({ hudEditorKeyCode: 0 }, 'HUD Editör tuşu sıfırlandı (Atanmadı).');
         setCapturing(null);
         return;
       }
@@ -525,8 +521,8 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
                       <h2 className="text-[15px] font-extrabold text-white">Oyun İçi Tuş Atamaları</h2>
                       <p className="text-[12px] text-slate-400">
                         {capturing
-                          ? 'Yeni tuşa bas — Sıfırlamak için Backspace, iptal etmek için ESC.'
-                          : 'Herhangi bir tuş kutusuna tıklayıp istediğin tuşu ata. Minecraft açıkken bile anında güncellenir.'}
+                          ? 'Yeni tuşa bas — Sıfırlamak / kaldırmak için ESC.'
+                          : 'Herhangi bir tuş kutusuna tıklayıp yeni tuşa bas, sıfırlamak için ESC bas. Minecraft açıkken anında güncellenir.'}
                       </p>
                     </div>
                   </div>

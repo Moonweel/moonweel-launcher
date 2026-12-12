@@ -172,7 +172,7 @@ public final class MoonweelHudConfig {
             zoomKeyCode = asInt(root.get("zoomKeyCode"), zoomKeyCode);
             hudEditorKeyCode = asInt(root.get("hudEditorKeyCode"), hudEditorKeyCode);
             if (menuKeyCode <= 0 || menuKeyCode == 343 || menuKeyCode == 347 || menuKeyCode == 348) menuKeyCode = 298;
-            if (zoomKeyCode <= 0 || zoomKeyCode == 343 || zoomKeyCode == 347 || zoomKeyCode == 348) zoomKeyCode = 67;
+            if (zoomKeyCode < 0 || zoomKeyCode == 343 || zoomKeyCode == 347 || zoomKeyCode == 348) zoomKeyCode = 0;
             if (hudEditorKeyCode < 0 || hudEditorKeyCode == 343 || hudEditorKeyCode == 347 || hudEditorKeyCode == 348) hudEditorKeyCode = 0;
             if (root.get("clientTime") instanceof String s && !s.isBlank()) clientTime = s;
             if (root.get("clientWeather") instanceof String s && !s.isBlank()) clientWeather = s;

@@ -2622,7 +2622,7 @@ function registerIpc() {
           if (typeof parsed.zoomFactor === 'number') base.zoomFactor = Math.max(0.12, Math.min(0.6, parsed.zoomFactor));
           if (typeof parsed.snapToGrid === 'boolean') base.snapToGrid = parsed.snapToGrid;
           if (typeof parsed.menuKeyCode === 'number' && parsed.menuKeyCode > 0) base.menuKeyCode = Math.round(parsed.menuKeyCode);
-          if (typeof parsed.zoomKeyCode === 'number' && parsed.zoomKeyCode > 0) base.zoomKeyCode = Math.round(parsed.zoomKeyCode);
+          if (typeof parsed.zoomKeyCode === 'number' && parsed.zoomKeyCode >= 0) base.zoomKeyCode = Math.round(parsed.zoomKeyCode);
           if (typeof parsed.hudEditorKeyCode === 'number' && parsed.hudEditorKeyCode >= 0) base.hudEditorKeyCode = Math.round(parsed.hudEditorKeyCode);
           if (typeof parsed.clientTime === 'string' && parsed.clientTime) base.clientTime = parsed.clientTime;
           if (typeof parsed.clientWeather === 'string' && parsed.clientWeather) base.clientWeather = parsed.clientWeather;
@@ -2658,9 +2658,9 @@ function registerIpc() {
     if (typeof p.zoomEnabled === 'boolean') hud.zoomEnabled = p.zoomEnabled;
     if (typeof p.zoomFactor === 'number') hud.zoomFactor = Math.max(0.12, Math.min(0.6, p.zoomFactor));
     if (typeof p.snapToGrid === 'boolean') hud.snapToGrid = p.snapToGrid;
-    if (typeof p.menuKeyCode === 'number' && p.menuKeyCode >= 32 && p.menuKeyCode <= 348) hud.menuKeyCode = Math.round(p.menuKeyCode);
-    if (typeof p.zoomKeyCode === 'number' && p.zoomKeyCode >= 32 && p.zoomKeyCode <= 348) hud.zoomKeyCode = Math.round(p.zoomKeyCode);
-    if (typeof p.hudEditorKeyCode === 'number' && (p.hudEditorKeyCode === 0 || (p.hudEditorKeyCode >= 32 && p.hudEditorKeyCode <= 348))) {
+    if (typeof p.menuKeyCode === 'number' && p.menuKeyCode >= 32 && p.menuKeyCode <= 346 && p.menuKeyCode !== 343) hud.menuKeyCode = Math.round(p.menuKeyCode);
+    if (typeof p.zoomKeyCode === 'number' && (p.zoomKeyCode === 0 || (p.zoomKeyCode >= 32 && p.zoomKeyCode <= 346 && p.zoomKeyCode !== 343))) hud.zoomKeyCode = Math.round(p.zoomKeyCode);
+    if (typeof p.hudEditorKeyCode === 'number' && (p.hudEditorKeyCode === 0 || (p.hudEditorKeyCode >= 32 && p.hudEditorKeyCode <= 346 && p.hudEditorKeyCode !== 343))) {
       hud.hudEditorKeyCode = Math.round(p.hudEditorKeyCode);
     }
     if (typeof p.clientTime === 'string' && p.clientTime) hud.clientTime = p.clientTime;
