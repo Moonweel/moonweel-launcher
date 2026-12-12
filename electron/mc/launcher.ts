@@ -34,7 +34,7 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-3.0.6.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-3.0.7.jar';
 
 // The bridge jar is compiled against Minecraft 1.21.11 intermediary names (new render pipeline,
 // input records, Matrix3x2f GUI stack). Loading it on any other version crashes vanilla screens.

@@ -1,5 +1,6 @@
 package net.moonweel.bridge;
 
+import net.minecraft.class_10799; // RenderPipelines
 import net.minecraft.class_11905; // CharInput
 import net.minecraft.class_11908; // KeyInput
 import net.minecraft.class_11909; // Click
@@ -36,16 +37,40 @@ public final class MoonweelClientScreen extends class_437 {
     private static final int[] R6 = MoonweelPvpRuntime.buildInsets(6);
     private static final int[] R8 = MoonweelPvpRuntime.buildInsets(8);
 
-    // Unified opaque obsidian-sapphire palette so ALL 4 sides & rounded corners match with zero patchy brightness
-    private static final int COL_PANEL_BG     = 0xF5070C17;
-    private static final int COL_PANEL_BORDER = 0xFF213C62;
-    private static final int COL_DIVIDER      = 0xFF15243B;
-    private static final int COL_CARD_BG      = 0xEB0B1323;
-    private static final int COL_CARD_BG_HOV  = 0xF2101C33;
-    private static final int COL_CARD_BG_ON   = 0xF50D223F;
-    private static final int COL_BORDER_IDLE  = 0xFF1B2C47;
-    private static final int COL_BORDER_HOV   = 0xFF2F5A8E;
+    // Pro obsidian-midnight glassmorphism palette (Lunar/Feather inspired)
+    private static final int COL_PANEL_BG     = 0xEE060A14;
+    private static final int COL_PANEL_BORDER = 0xFF244572;
+    private static final int COL_DIVIDER      = 0xFF172742;
+    private static final int COL_CARD_BG      = 0xE20A1221;
+    private static final int COL_CARD_BG_HOV  = 0xEE101E36;
+    private static final int COL_CARD_BG_ON   = 0xF00E2340;
+    private static final int COL_BORDER_IDLE  = 0xFF1C2F4D;
+    private static final int COL_BORDER_HOV   = 0xFF336199;
     private static final int COL_BORDER_ON    = 0xFF38BDF8;
+
+    // Distinct jewel-tone accents per tab & per PvP module card
+    private static final int[] TAB_ACCENTS = new int[] {
+        0xFF38BDF8, // PvP & HUD (Sapphire)
+        0xFF22D3EE, // Nişangah (Cyan)
+        0xFFA78BFA, // Gökyüzü (Violet)
+        0xFF1DB954, // Spotify (Emerald)
+        0xFFFBBF24, // Atmosfer (Gold)
+        0xFF60A5FA, // Galeri (Azure)
+        0xFF34D399  // Sohbet (Mint)
+    };
+
+    private static final int[] CARD_ACCENTS = new int[] {
+        0xFF34D399, // FPS & Ping (Emerald)
+        0xFF38BDF8, // CPS Sayacı (Sky)
+        0xFFFBBF24, // Totem & Pearl (Gold)
+        0xFFA78BFA, // Zırh Dayanıklılığı (Violet)
+        0xFFF472B6, // İksir Süreleri (Pink)
+        0xFFFB923C, // Keystrokes (Amber)
+        0xFF60A5FA, // Koordinatlar (Azure)
+        0xFF2DD4BF, // Toggle Sprint (Teal)
+        0xFFFDE047, // Fullbright (Warm Sun)
+        0xFF38BDF8  // Optic Zoom (Sapphire)
+    };
 
     private static final int TAB_PVP = 0;
     private static final int TAB_CROSSHAIR = 1;
@@ -65,6 +90,12 @@ public final class MoonweelClientScreen extends class_437 {
 
     private static final int MAX_CHAT_LEN = 320;
     private final long openedAtMs = System.currentTimeMillis();
+    private long lastFrameNs = 0L;
+    private long tabSwitchAtMs = System.currentTimeMillis();
+    private float tabIndicatorPos = activeTab;
+    private final float[] cardToggleAnim = new float[10];
+    private final float[] cardHoverAnim = new float[10];
+    private boolean animsInitialized = false;
     private final StringBuilder chatDraft = new StringBuilder();
     private int chatCursor = 0;
     private int chatScroll = 0;
@@ -246,20 +277,60 @@ public final class MoonweelClientScreen extends class_437 {
         feedbackUntilMs = System.currentTimeMillis() + 2600L;
     }
 
+    private static void drawSoftGlow(class_332 ctx, class_2960 glowTex, int cx, int cy, int w, int h, int rgb, int alpha) {
+        if (glowTex == null || alpha <= 2 || w <= 0 || h <= 0) return;
+        int a = Math.max(0, Math.min(255, alpha));
+        ctx.method_25291(class_10799.field_56883, glowTex, cx - w / 2, cy - h / 2, 0f, 0f, w, h, w, h, (a << 24) | (rgb & 0x00FFFFFF));
+    }
+
+    private static int mixRgb(int c1, int c2, float t) {
+        float k = Math.max(0f, Math.min(1f, t));
+        int r = Math.round(((c1 >> 16) & 0xFF) * (1f - k) + ((c2 >> 16) & 0xFF) * k);
+        int g = Math.round(((c1 >> 8) & 0xFF) * (1f - k) + ((c2 >> 8) & 0xFF) * k);
+        int b = Math.round((c1 & 0xFF) * (1f - k) + (c2 & 0xFF) * k);
+        return (r << 16) | (g << 8) | b;
+    }
+
     @Override
     public void method_25394(class_332 ctx, int rawMouseX, int rawMouseY, float delta) {
+        Matrix3x2fStack safeStack = ctx.method_51448();
+        int safeDepth0 = MoonweelSafeRender.depth(safeStack);
+        try {
+            renderClientPanel(ctx, rawMouseX, rawMouseY, delta);
+        } catch (Throwable ignored) {
+            MoonweelSafeRender.unwindTo(safeStack, safeDepth0);
+        }
+    }
+
+    private void renderClientPanel(class_332 ctx, int rawMouseX, int rawMouseY, float delta) {
         this.method_25420(ctx, rawMouseX, rawMouseY, delta);
         class_310 mc = class_310.method_1551();
         if (mc == null) return;
         class_327 font = mc.field_1772;
+        class_2960 glowTex = MoonweelClientBridge.getOrLoadFxGlow(mc);
+
+        long nowMs = System.currentTimeMillis();
+        long nowNs = System.nanoTime();
+        float dt = lastFrameNs == 0L ? 0.016f : Math.min(0.08f, (nowNs - lastFrameNs) / 1_000_000_000.0f);
+        lastFrameNs = nowNs;
+
+        if (!animsInitialized) {
+            animsInitialized = true;
+            tabIndicatorPos = activeTab;
+            for (int i = 0; i < PVP_CARDS.length; i++) {
+                cardToggleAnim[i] = isCardEnabled(PVP_CARDS[i]) ? 1.0f : 0.0f;
+            }
+        }
+        float animRate = 1.0f - (float) Math.exp(-dt * 18.0f);
+        tabIndicatorPos += (activeTab - tabIndicatorPos) * animRate;
 
         float uis = uiScale();
         int mouseX = (int) Math.round(toLocalX(rawMouseX));
         int mouseY = (int) Math.round(toLocalY(rawMouseY));
 
-        float elapsed = Math.min(1.0f, (System.currentTimeMillis() - openedAtMs) / 125.0f);
+        float elapsed = Math.min(1.0f, (nowMs - openedAtMs) / 155.0f);
         float ease = 1.0f - (float) Math.pow(1.0 - elapsed, 3.0);
-        float scale = uis * (0.95f + 0.05f * ease);
+        float scale = uis * (0.94f + 0.06f * ease);
 
         int pw = panelW();
         int ph = panelH();
@@ -267,6 +338,7 @@ public final class MoonweelClientScreen extends class_437 {
         int py = panelY();
         int headerH = headerH();
         int railW = railW();
+        int curTabAccent = TAB_ACCENTS[Math.max(0, Math.min(TAB_ACCENTS.length - 1, activeTab))];
 
         Matrix3x2fStack mats = ctx.method_51448();
         mats.pushMatrix();
@@ -278,22 +350,30 @@ public final class MoonweelClientScreen extends class_437 {
             mats.translate(-pivX, -pivY);
         }
 
-        // Layered Obsidian-Sapphire glass backdrop with smooth ambient depth & 100% uniform rounded border
-        MoonweelPvpRuntime.fillRounded(ctx, px - 4, py - 3, pw + 8, ph + 8, R8, 0x42000000);
-        MoonweelPvpRuntime.fillRounded(ctx, px - 2, py - 1, pw + 4, ph + 4, R8, 0x5C000000);
+        // Layered floating shadow + subtle outer luminous sapphire aura
+        drawSoftGlow(ctx, glowTex, px + pw / 2, py + ph / 2, pw + 90, ph + 80, curTabAccent, 30);
+        MoonweelPvpRuntime.fillRounded(ctx, px - 5, py - 4, pw + 10, ph + 11, R8, 0x38000000);
+        MoonweelPvpRuntime.fillRounded(ctx, px - 2, py - 1, pw + 4, ph + 5, R8, 0x5E000000);
         MoonweelPvpRuntime.fillRounded(ctx, px, py, pw, ph, R8, COL_PANEL_BG);
-        // Subtle interior vertical gradient depth (kept cleanly inside rounded corners)
-        ctx.method_25296(px + 6, py + 2, px + pw - 6, py + 44, 0x1638BDF8, 0x00070C17);
-        ctx.method_25296(px + 6, py + ph - 52, px + pw - 6, py + ph - 2, 0x00070C17, 0x180D213F);
-        // Clean, 100% uniform 1px border around all 4 sides and corners (zero patchy bright strips!)
+
+        // Dual ambient interior glass reflections (subtle top-left cyan + bottom-right violet depth)
+        ctx.method_25296(px + 6, py + 2, px + pw - 6, py + headerH, 0x220F2749, 0x08070C17);
+        drawSoftGlow(ctx, glowTex, px + 95, py + 58, 220, 130, curTabAccent, 24);
+        drawSoftGlow(ctx, glowTex, px + pw - 85, py + ph - 55, 210, 120, 0x818CF8, 20);
+        ctx.method_25296(px + 6, py + ph - 48, px + pw - 6, py + ph - 2, 0x00070C17, 0x260A162D);
+
+        // Crisp 1px specular glass top edge + uniform outer border
+        ctx.method_25294(px + 10, py + 1, px + pw - 10, py + 2, 0x24FFFFFF);
         MoonweelPvpRuntime.drawRoundedBorder(ctx, px, py, pw, ph, R8, COL_PANEL_BORDER);
 
-        // Header bar (40px)
+        // Header bar (40px) with soft glowing divider
         ctx.method_25294(px + 1, py + headerH, px + pw - 1, py + headerH + 1, COL_DIVIDER);
+        ctx.method_25294(px + 10, py + headerH, px + railW - 4, py + headerH + 1, (curTabAccent & 0x00FFFFFF) | 0x55000000);
 
-        // Real GPU Moonweel Crest Logo inside clean uniform socket
-        MoonweelPvpRuntime.fillRounded(ctx, px + 12, py + 8, 24, 24, R6, 0xFF0B1A33);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, px + 12, py + 8, 24, 24, R6, 0xFF264978);
+        // Real GPU Moonweel Crest Logo inside glowing pedestal
+        drawSoftGlow(ctx, glowTex, px + 24, py + 20, 44, 44, 0x38BDF8, 42);
+        MoonweelPvpRuntime.fillRounded(ctx, px + 12, py + 8, 24, 24, R6, 0xFF0C1D3A);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, px + 12, py + 8, 24, 24, R6, 0xFF3373B3);
         class_2960 logoTex = MoonweelClientBridge.getOrLoadBrandLogo(mc);
         if (logoTex != null) {
             ctx.method_70845(logoTex, px + 15, py + 11, px + 33, py + 29, 0f, 1f, 0f, 1f);
@@ -304,18 +384,18 @@ public final class MoonweelClientScreen extends class_437 {
         ctx.method_51433(font, "MOONWEEL", px + 42, py + 10, 0xFFFFFFFF, true);
         int mwW = font.method_1727("MOONWEEL");
         ctx.method_51433(font, "CLIENT", px + 46 + mwW, py + 10, 0xFF38BDF8, true);
-        // Sleek version pill
+        // Sleek glowing version badge
         int verX = px + 46 + mwW + font.method_1727("CLIENT") + 6;
-        MoonweelPvpRuntime.fillRounded(ctx, verX, py + 9, 26, 11, R4, 0xFF0E213D);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, verX, py + 9, 26, 11, R4, 0xFF244875);
+        MoonweelPvpRuntime.fillRounded(ctx, verX, py + 9, 26, 11, R4, 0xFF0F264A);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, verX, py + 9, 26, 11, R4, 0xFF38BDF8);
         mats.pushMatrix();
         mats.translate(verX + 4.5f, py + 11.5f);
         mats.scale(0.68f, 0.68f);
-        ctx.method_51433(font, "v3.0", 0, 0, 0xFF7DD3FC, false);
+        ctx.method_51433(font, "v3.0", 0, 0, 0xFFBAE6FD, false);
         mats.popMatrix();
-        ctx.method_51433(font, "Native PvP & HD Gökyüzü Motoru", px + 42, py + 23, 0xFF64748B, false);
+        ctx.method_51433(font, "Native PvP & HD Gökyüzü Motoru", px + 42, py + 23, 0xFF7B8FA8, false);
 
-        // Live FPS & Ping pill + 1-click Ultra FPS Boost glow button + HUD Düzenle CTA
+        // Live FPS & Ping pill + Electric Ultra FPS Boost button + HUD Düzenle CTA
         int fpsVal = MoonweelPvpRuntime.getCachedFps();
         int pingVal = MoonweelPvpRuntime.getCachedPing();
         String activeFps = MoonweelBridgeMod.detectActiveFpsPreset();
@@ -327,35 +407,40 @@ public final class MoonweelClientScreen extends class_437 {
         int boostBtnX = hudBtnX - boostBtnW - 6;
 
         String statTxt = fpsVal + " FPS" + (pingVal > 0 ? (" · " + pingVal + "ms") : "");
-        int statW = font.method_1727(statTxt) + 16;
+        int statW = font.method_1727(statTxt) + 18;
         int statX = boostBtnX - statW - 6;
         if (statX > verX + 28) {
-            MoonweelPvpRuntime.fillRounded(ctx, statX, py + 10, statW, 20, R4, 0xFF0A1426);
-            MoonweelPvpRuntime.drawRoundedBorder(ctx, statX, py + 10, statW, 20, R4, turboOn ? 0xFF2D6CA6 : COL_BORDER_IDLE);
-            ctx.method_25294(statX + 6, py + 18, statX + 9, py + 21, turboOn ? 0xFF38BDF8 : 0xFF34D399);
-            ctx.method_51433(font, statTxt, statX + 12, py + 16, 0xFFCBD5E1, false);
+            MoonweelPvpRuntime.fillRounded(ctx, statX, py + 10, statW, 20, R4, 0xE6091426);
+            MoonweelPvpRuntime.drawRoundedBorder(ctx, statX, py + 10, statW, 20, R4, turboOn ? 0xFF2B6FA8 : COL_BORDER_IDLE);
+            int dotCol = turboOn ? 0x38BDF8 : 0x34D399;
+            drawSoftGlow(ctx, glowTex, statX + 8, py + 20, 12, 12, dotCol, 130);
+            ctx.method_25294(statX + 6, py + 18, statX + 9, py + 21, 0xFF000000 | dotCol);
+            ctx.method_51433(font, statTxt, statX + 13, py + 16, 0xFFE2E8F0, false);
         }
 
-        // 1-Click Ultra FPS Boost Glow Button (uniform sapphire glow when active)
+        // 1-Click Ultra FPS Boost Electric Gradient Button
         int boostBtnY = py + 10;
         boolean boostHov = hit(mouseX, mouseY, boostBtnX, boostBtnY, boostBtnW, 20);
         if (turboOn) {
-            MoonweelPvpRuntime.fillRounded(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, boostHov ? 0xFF38BDF8 : 0xFF0EA5E9);
+            drawSoftGlow(ctx, glowTex, boostBtnX + boostBtnW / 2, boostBtnY + 10, boostBtnW + 24, 34, 0x38BDF8, boostHov ? 92 : 64);
+            MoonweelPvpRuntime.fillRounded(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, boostHov ? 0xFF0EA5E9 : 0xFF0284C7);
+            ctx.method_25296(boostBtnX + 3, boostBtnY + 1, boostBtnX + boostBtnW - 3, boostBtnY + 11, 0x45FFFFFF, 0x00FFFFFF);
             MoonweelPvpRuntime.drawRoundedBorder(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, 0xFF7DD3FC);
         } else {
-            MoonweelPvpRuntime.fillRounded(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, boostHov ? 0xFF122645 : 0xFF0B1528);
-            MoonweelPvpRuntime.drawRoundedBorder(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, boostHov ? COL_BORDER_HOV : COL_BORDER_IDLE);
+            MoonweelPvpRuntime.fillRounded(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, boostHov ? 0xFF13294B : 0xE60B1528);
+            MoonweelPvpRuntime.drawRoundedBorder(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, boostHov ? 0xFF38BDF8 : COL_BORDER_IDLE);
         }
         String boostLbl = turboOn ? "⚡ FPS: AÇIK" : "⚡ FPS Boost";
         String boostClip = font.method_27523(boostLbl, boostBtnW - 6);
         int blw = font.method_1727(boostClip);
-        ctx.method_51433(font, boostClip, boostBtnX + (boostBtnW - blw) / 2, boostBtnY + 6, turboOn ? 0xFF03101F : 0xFF7DD3FC, !turboOn);
+        ctx.method_51433(font, boostClip, boostBtnX + (boostBtnW - blw) / 2, boostBtnY + 6, turboOn ? 0xFFFFFFFF : 0xFF7DD3FC, true);
 
         // Header secondary CTA: HUD Düzenle
         int hudBtnY = py + 10;
         boolean hudHov = hit(mouseX, mouseY, hudBtnX, hudBtnY, hudBtnW, 20);
-        MoonweelPvpRuntime.fillRounded(ctx, hudBtnX, hudBtnY, hudBtnW, 20, R4, hudHov ? 0xFF152D4F : 0xFF0D1D35);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, hudBtnX, hudBtnY, hudBtnW, 20, R4, hudHov ? COL_BORDER_ON : 0xFF285282);
+        MoonweelPvpRuntime.fillRounded(ctx, hudBtnX, hudBtnY, hudBtnW, 20, R4, hudHov ? 0xFF173157 : 0xE80E1E38);
+        ctx.method_25296(hudBtnX + 3, hudBtnY + 1, hudBtnX + hudBtnW - 3, hudBtnY + 10, 0x16FFFFFF, 0x00FFFFFF);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, hudBtnX, hudBtnY, hudBtnW, 20, R4, hudHov ? 0xFF7DD3FC : 0xFF2B598C);
         int hlw = font.method_1727("HUD Düzenle");
         ctx.method_51433(font, "HUD Düzenle", hudBtnX + (hudBtnW - hlw) / 2, hudBtnY + 6, 0xFFE0F2FE, true);
 
@@ -363,38 +448,55 @@ public final class MoonweelClientScreen extends class_437 {
         int closeX = px + pw - 26;
         int closeY = py + 10;
         boolean closeHov = hit(mouseX, mouseY, closeX, closeY, 20, 20);
-        MoonweelPvpRuntime.fillRounded(ctx, closeX, closeY, 20, 20, R4, closeHov ? 0xFF9F1239 : 0xFF0E182A);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, closeX, closeY, 20, 20, R4, closeHov ? 0xFFFB7185 : COL_BORDER_IDLE);
+        MoonweelPvpRuntime.fillRounded(ctx, closeX, closeY, 20, 20, R4, closeHov ? 0xFFBE123C : 0xE60D1628);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, closeX, closeY, 20, 20, R4, closeHov ? 0xFFFDA4AF : COL_BORDER_IDLE);
         ctx.method_51433(font, "×", closeX + 7, closeY + 6, closeHov ? 0xFFFFFFFF : 0xFF94A3B8, false);
 
-        // Left navigation rail (104px) with subtle panel tint & vector icons
+        // Left navigation rail (104px) with frosted sidebar backdrop & smoothly gliding active pill!
         int bodyY = py + headerH + 1;
         int bodyH = ph - headerH - 22;
-        ctx.method_25294(px + 1, bodyY, px + railW, bodyY + bodyH, 0x38040812);
+        ctx.method_25296(px + 1, bodyY, px + railW, bodyY + bodyH, 0x52040812, 0x6603060E);
         ctx.method_25294(px + railW, bodyY, px + railW + 1, bodyY + bodyH, COL_DIVIDER);
+
+        // Gliding active tab pill background behind the 7 rail buttons
+        int glideY = bodyY + 6 + Math.round(tabIndicatorPos * 24.0f);
+        int glideBg = 0xE8000000 | mixRgb(0x0B1528, curTabAccent & 0x00FFFFFF, 0.22f);
+        int glideBorder = 0xCC000000 | mixRgb(0x23446E, curTabAccent & 0x00FFFFFF, 0.65f);
+        drawSoftGlow(ctx, glowTex, px + 8 + (railW - 16) / 2, glideY + 10, railW + 4, 30, curTabAccent, 34);
+        MoonweelPvpRuntime.fillRounded(ctx, px + 8, glideY, railW - 16, 21, R4, glideBg);
+        ctx.method_25296(px + 11, glideY + 1, px + railW - 11, glideY + 10, 0x18FFFFFF, 0x00FFFFFF);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, px + 8, glideY, railW - 16, 21, R4, glideBorder);
+        ctx.method_25294(px + 10, glideY + 4, px + 12, glideY + 17, curTabAccent);
 
         boolean spotifyPlaying = MoonweelNativeOverlay.getUiMediaView(mc).playing;
         for (int t = 0; t < TAB_NAMES.length; t++) {
-            drawTabButton(ctx, font, t, px + 8, bodyY + 6 + t * 24, railW - 16, 21, TAB_NAMES[t], activeTab == t, spotifyPlaying, mouseX, mouseY);
+            drawTabButton(ctx, font, glowTex, t, px + 8, bodyY + 6 + t * 24, railW - 16, 21, TAB_NAMES[t], activeTab == t, spotifyPlaying, mouseX, mouseY);
         }
 
-        // Live active launcher pill on rail bottom
+        // Live active launcher card on rail bottom with pulsing emerald halo
         int activeLaunchers = Math.max(1, MoonweelSocialBridge.getActiveCount());
-        int pillY = bodyY + bodyH - 32;
-        MoonweelPvpRuntime.fillRounded(ctx, px + 8, pillY, railW - 16, 25, R6, 0xFF0A1527);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, px + 8, pillY, railW - 16, 25, R6, COL_BORDER_IDLE);
+        int pillY = bodyY + bodyH - 33;
+        MoonweelPvpRuntime.fillRounded(ctx, px + 8, pillY, railW - 16, 26, R6, 0xE80A1527);
+        ctx.method_25296(px + 11, pillY + 1, px + railW - 11, pillY + 12, 0x1234D399, 0x000A1527);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, px + 8, pillY, railW - 16, 26, R6, 0xFF1F3B5C);
+        float livePulse = 0.55f + 0.45f * (float) Math.sin(nowMs * 0.004);
+        drawSoftGlow(ctx, glowTex, px + 16, pillY + 9, 14, 14, 0x34D399, Math.round(livePulse * 145f));
         ctx.method_25294(px + 14, pillY + 7, px + 18, pillY + 11, 0xFF34D399);
-        ctx.method_51433(font, activeLaunchers + " Aktif", px + 22, pillY + 5, 0xFFE0F2FE, true);
-        ctx.method_51433(font, "Moonweel Client", px + 14, pillY + 15, 0xFF64748B, false);
+        ctx.method_51433(font, activeLaunchers + " Aktif", px + 22, pillY + 5, 0xFFF1F5F9, true);
+        ctx.method_51433(font, "Moonweel Client", px + 14, pillY + 16, 0xFF64748B, false);
 
-        // Main content region
+        // Main content region with snappy 115ms slide-in transition when switching tabs
         int cx = px + railW + 11;
         int cy = bodyY + 8;
         int cw = pw - railW - 22;
         int ch = bodyH - 14;
+        float tabT = Math.min(1.0f, (nowMs - tabSwitchAtMs) / 115.0f);
+        float tabSlide = (float) Math.pow(1.0 - tabT, 3.0) * 6.0f; // 6px -> 0px settle so final hitboxes match 100%
 
+        mats.pushMatrix();
+        if (tabSlide > 0.05f) mats.translate(0f, tabSlide);
         switch (activeTab) {
-            case TAB_PVP -> renderPvpTab(ctx, font, cx, cy, cw, ch, mouseX, mouseY);
+            case TAB_PVP -> renderPvpTab(ctx, font, glowTex, cx, cy, cw, ch, mouseX, mouseY, animRate);
             case TAB_CROSSHAIR -> renderCrosshairTab(ctx, font, cx, cy, cw, ch, mouseX, mouseY);
             case TAB_SKY -> renderSkyTab(ctx, mc, font, cx, cy, cw, ch, mouseX, mouseY);
             case TAB_SPOTIFY -> renderSpotifyTab(ctx, mc, font, cx, cy, cw, ch, mouseX, mouseY);
@@ -402,6 +504,7 @@ public final class MoonweelClientScreen extends class_437 {
             case TAB_GALLERY -> renderGalleryTab(ctx, mc, font, cx, cy, cw, ch, mouseX, mouseY);
             default -> renderChatTab(ctx, font, cx, cy, cw, ch, mouseX, mouseY);
         }
+        mats.popMatrix();
 
         // Footer bar
         int footY = py + ph - 20;
@@ -411,9 +514,9 @@ public final class MoonweelClientScreen extends class_437 {
         if (capturingKeybind != null) {
             foot = "Yeni tuşa bas  ·  Sıfırla / Kaldır: ESC";
             footCol = 0xFFFBBF24;
-        } else if (System.currentTimeMillis() < feedbackUntilMs) {
+        } else if (nowMs < feedbackUntilMs) {
             foot = feedbackToast;
-            footCol = 0xFF38BDF8;
+            footCol = curTabAccent;
         } else {
             String mk = MoonweelHudConfig.keyName(MoonweelHudConfig.menuKeyCode);
             String menuHint = MoonweelHudConfig.menuKeyCode == GLFW.GLFW_KEY_F9 ? "Sağ Shift / F9" : mk;
@@ -430,25 +533,25 @@ public final class MoonweelClientScreen extends class_437 {
         mats.popMatrix();
     }
 
-    private void drawTabButton(class_332 ctx, class_327 font, int tabIdx, int x, int y, int w, int h, String label, boolean active, boolean spotifyPlaying, int mx, int my) {
+    private void drawTabButton(class_332 ctx, class_327 font, class_2960 glowTex, int tabIdx, int x, int y, int w, int h, String label, boolean active, boolean spotifyPlaying, int mx, int my) {
         boolean hov = hit(mx, my, x, y, w, h);
-        if (active) {
-            MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R4, 0xFF0E2544);
-            MoonweelPvpRuntime.drawRoundedBorder(ctx, x, y, w, h, R4, 0xFF2B6CA6);
-            ctx.method_25294(x + 2, y + 4, x + 4, y + h - 4, 0xFF38BDF8);
-        } else if (hov) {
-            MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R4, 0xFF0D192D);
+        int tabAcc = TAB_ACCENTS[Math.max(0, Math.min(TAB_ACCENTS.length - 1, tabIdx))];
+        if (!active && hov) {
+            MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R4, 0xCC0D1A2F);
             MoonweelPvpRuntime.drawRoundedBorder(ctx, x, y, w, h, R4, COL_BORDER_IDLE);
         }
-        int iconCol = active ? 0xFF38BDF8 : (tabIdx == TAB_SPOTIFY && spotifyPlaying ? 0xFF1DB954 : (tabIdx == TAB_CROSSHAIR && MoonweelHudConfig.crosshairEnabled ? 0xFF38BDF8 : (hov ? 0xFFE2E8F0 : 0xFF64748B)));
-        drawTabIcon(ctx, tabIdx, x + 7, y + (h - 9) / 2, iconCol);
-        ctx.method_51433(font, label, x + 21, y + (h - 8) / 2, active ? 0xFFFFFFFF : (hov ? 0xFFE2E8F0 : 0xFF94A3B8), active);
+        int iconCol = active ? tabAcc : (tabIdx == TAB_SPOTIFY && spotifyPlaying ? 0xFF1DB954 : (tabIdx == TAB_CROSSHAIR && MoonweelHudConfig.crosshairEnabled ? 0xFF22D3EE : (hov ? 0xFFE2E8F0 : 0xFF64748B)));
+        if (active) {
+            drawSoftGlow(ctx, glowTex, x + 12, y + h / 2, 18, 18, tabAcc, 72);
+        }
+        drawTabIcon(ctx, tabIdx, x + 8, y + (h - 9) / 2, iconCol);
+        ctx.method_51433(font, label, x + 22, y + (h - 8) / 2, active ? 0xFFFFFFFF : (hov ? 0xFFE2E8F0 : 0xFF94A3B8), active);
         if (tabIdx == TAB_SPOTIFY && spotifyPlaying) {
             ctx.method_25294(x + w - 6, y + (h - 3) / 2, x + w - 3, y + (h - 3) / 2 + 3, 0xFF1DB954);
         } else if (tabIdx == TAB_CROSSHAIR && MoonweelHudConfig.crosshairEnabled) {
-            ctx.method_25294(x + w - 6, y + (h - 3) / 2, x + w - 3, y + (h - 3) / 2 + 3, 0xFF38BDF8);
+            ctx.method_25294(x + w - 6, y + (h - 3) / 2, x + w - 3, y + (h - 3) / 2 + 3, 0xFF22D3EE);
         } else if (tabIdx == TAB_ATMOS && "turbo-fps".equals(MoonweelBridgeMod.detectActiveFpsPreset())) {
-            ctx.method_25294(x + w - 6, y + (h - 3) / 2, x + w - 3, y + (h - 3) / 2 + 3, 0xFF38BDF8);
+            ctx.method_25294(x + w - 6, y + (h - 3) / 2, x + w - 3, y + (h - 3) / 2 + 3, 0xFFFBBF24);
         }
     }
 
@@ -468,13 +571,12 @@ public final class MoonweelClientScreen extends class_437 {
                 ctx.method_25294(x + 6, y + 4, x + 9, y + 5, col);
                 ctx.method_25294(x + 4, y + 4, x + 5, y + 5, 0xFFFFFFFF);
             }
-            case TAB_SKY -> { // Crescent moon + sparkle
-                ctx.method_25294(x + 2, y + 1, x + 5, y + 2, col);
+            case TAB_SKY -> { // Clean crescent moon + 1px dots (no 4-point star)
+                ctx.method_25294(x + 2, y + 1, x + 6, y + 2, col);
                 ctx.method_25294(x + 1, y + 2, x + 3, y + 7, col);
                 ctx.method_25294(x + 2, y + 7, x + 6, y + 8, col);
-                ctx.method_25294(x + 6, y + 2, x + 7, y + 3, 0xFFFDE68A);
-                ctx.method_25294(x + 7, y + 1, x + 8, y + 2, 0xFFFDE68A);
-                ctx.method_25294(x + 7, y + 3, x + 8, y + 4, 0xFFFDE68A);
+                ctx.method_25294(x + 7, y + 2, x + 8, y + 3, 0xFFFDE68A);
+                ctx.method_25294(x + 6, y + 4, x + 7, y + 5, 0xFFBAE6FD);
             }
             case TAB_SPOTIFY -> { // Music note
                 ctx.method_25294(x + 3, y + 1, x + 8, y + 2, col);
@@ -552,7 +654,7 @@ public final class MoonweelClientScreen extends class_437 {
         }
     }
 
-    private void renderPvpTab(class_332 ctx, class_327 font, int x, int y, int w, int h, int mx, int my) {
+    private void renderPvpTab(class_332 ctx, class_327 font, class_2960 glowTex, int x, int y, int w, int h, int mx, int my, float animRate) {
         ensureCardIconsResolved();
         int cols = 2, gapX = 7;
         int gapY = h < 215 ? 3 : 4;
@@ -564,21 +666,44 @@ public final class MoonweelClientScreen extends class_437 {
             int bx = x + (i % cols) * (cardW + gapX);
             int by = y + (i / cols) * (cardH + gapY);
             boolean isZoomCard = "zoom".equals(c.id);
+            int accent = CARD_ACCENTS[i % CARD_ACCENTS.length];
+            int accRgb = accent & 0x00FFFFFF;
 
             boolean on = isCardEnabled(c);
             boolean hov = hit(mx, my, bx, by, cardW, cardH);
+            cardToggleAnim[i] += ((on ? 1.0f : 0.0f) - cardToggleAnim[i]) * animRate;
+            cardHoverAnim[i] += ((hov ? 1.0f : 0.0f) - cardHoverAnim[i]) * animRate;
+            float tOn = cardToggleAnim[i];
+            float tHov = cardHoverAnim[i];
 
-            int bg = on ? (hov ? 0xF5112848 : COL_CARD_BG_ON) : (hov ? COL_CARD_BG_HOV : COL_CARD_BG);
-            int border = on ? (hov ? 0xFF7DD3FC : 0xFF2875B8) : (hov ? COL_BORDER_HOV : COL_BORDER_IDLE);
-            MoonweelPvpRuntime.fillRounded(ctx, bx, by, cardW, cardH, R6, bg);
+            // Color-coded glass card fill + subtle top highlight sheen + left accent bar when enabled
+            int baseRgb = mixRgb(0x0A1221, mixRgb(0x0C1A30, accRgb, 0.14f), tOn);
+            int bgRgb = mixRgb(baseRgb, mixRgb(0x13223B, accRgb, 0.18f), tHov * 0.65f);
+            int borderIdleRgb = mixRgb(0x1B2E4B, 0x336099, tHov);
+            int borderOnRgb = mixRgb(mixRgb(0x234A78, accRgb, 0.72f), mixRgb(0xFFFFFF, accRgb, 0.45f), tHov * 0.55f);
+            int border = 0xFF000000 | mixRgb(borderIdleRgb, borderOnRgb, tOn);
+
+            MoonweelPvpRuntime.fillRounded(ctx, bx, by, cardW, cardH, R6, 0xEB000000 | bgRgb);
+            if (tOn > 0.05f) {
+                int washA = Math.round(tOn * 28f);
+                ctx.method_25296(bx + 3, by + 1, bx + cardW - 3, by + cardH / 2 + 2, (washA << 24) | accRgb, 0x00000000 | accRgb);
+                // Crisp 2px glowing vertical accent ribbon on left edge
+                int barA = Math.round(tOn * 235f);
+                ctx.method_25294(bx + 1, by + 6, bx + 3, by + cardH - 6, (barA << 24) | accRgb);
+            }
             MoonweelPvpRuntime.drawRoundedBorder(ctx, bx, by, cardW, cardH, R6, border);
 
-            // Crisp 3D Minecraft Item Icon Pedestal on left of card
+            // Crisp 3D Minecraft Item Icon Pedestal with luminous jewel-tone halo when ON
             int iconBox = Math.min(22, cardH - 6);
-            int ix = bx + 6;
+            int ix = bx + 7;
             int iy = by + (cardH - iconBox) / 2;
-            MoonweelPvpRuntime.fillRounded(ctx, ix, iy, iconBox, iconBox, R4, on ? 0xFF102C52 : 0xFF111C30);
-            MoonweelPvpRuntime.drawRoundedBorder(ctx, ix, iy, iconBox, iconBox, R4, on ? 0xFF2D76B8 : COL_BORDER_IDLE);
+            if (tOn > 0.08f) {
+                drawSoftGlow(ctx, glowTex, ix + iconBox / 2, iy + iconBox / 2, iconBox + 14, iconBox + 14, accRgb, Math.round(tOn * 74f));
+            }
+            int pedBg = 0xFF000000 | mixRgb(0x0F1A2E, mixRgb(0x0D1E38, accRgb, 0.24f), tOn);
+            int pedBorder = 0xFF000000 | mixRgb(0x1D3252, mixRgb(0x234A78, accRgb, 0.75f), tOn);
+            MoonweelPvpRuntime.fillRounded(ctx, ix, iy, iconBox, iconBox, R4, pedBg);
+            MoonweelPvpRuntime.drawRoundedBorder(ctx, ix, iy, iconBox, iconBox, R4, pedBorder);
             class_1799 st = pvpCardStacks[i];
             if (st != null) {
                 float sc = Math.min(1.0f, (iconBox - 4) / 16.0f);
@@ -592,50 +717,60 @@ public final class MoonweelClientScreen extends class_437 {
             }
 
             String title = isZoomCard ? "Optic Zoom" : c.title;
-            String subtitle = isZoomCard
-                    ? "Tuş değiştirmek için tıkla"
-                    : c.subtitle;
+            String subtitle = isZoomCard ? "Akıcı yakınlaştırma" : c.subtitle;
 
             int textX = ix + iconBox + 6;
             int titleY = cardH >= 32 ? by + 7 : by + 4;
-            int titleMaxW = Math.max(40, cardW - (textX - bx) - (isZoomCard ? 84 : 36));
-            ctx.method_51433(font, font.method_27523(title, titleMaxW), textX, titleY, on ? 0xFFFFFFFF : 0xFFCBD5E1, true);
+            int rightReserve = isZoomCard ? 74 : 36;
+            int titleMaxW = Math.max(40, cardW - (textX - bx) - rightReserve);
+            int titleCol = 0xFF000000 | mixRgb(0xCBD5E1, 0xFFFFFF, Math.max(tOn, tHov));
+            ctx.method_51433(font, font.method_27523(title, titleMaxW), textX, titleY, titleCol, true);
 
             if (cardH >= 28) {
                 Matrix3x2fStack mats = ctx.method_51448();
                 mats.pushMatrix();
                 mats.translate(textX, titleY + 13);
                 mats.scale(0.72f, 0.72f);
-                int subMax = (int) ((cardW - (textX - bx) - (isZoomCard ? 84 : 36)) / 0.72f);
+                int subMax = (int) ((cardW - (textX - bx) - rightReserve) / 0.72f);
                 String clippedSub = font.method_27523(subtitle, Math.max(36, subMax));
-                ctx.method_51433(font, clippedSub, 0, 0, on ? 0xFF93C5FD : 0xFF64748B, false);
+                int subCol = 0xFF000000 | mixRgb(0x64748B, mixRgb(0xCBD5E1, accRgb, 0.45f), tOn);
+                ctx.method_51433(font, clippedSub, 0, 0, subCol, false);
                 mats.popMatrix();
             }
 
-            // Direct clickable Zoom Keybind button right on the Optic Zoom card!
+            // Direct clickable Zoom Keybind pill on Optic Zoom card
             if (isZoomCard) {
                 boolean listeningZoom = "zoom".equals(capturingKeybind);
                 String zkTxt = listeningZoom ? "Bas..." : MoonweelHudConfig.keyName(MoonweelHudConfig.zoomKeyCode);
-                int zkW = Math.min(54, Math.max(24, font.method_1727(zkTxt) + 10));
-                int zkX = bx + cardW - 34 - zkW;
+                int zkW = Math.min(48, Math.max(22, font.method_1727(zkTxt) + 10));
+                int zkX = bx + cardW - 35 - zkW;
                 int zkY = by + (cardH - 16) / 2;
                 boolean zkHov = hit(mx, my, zkX, zkY, zkW, 16);
-                MoonweelPvpRuntime.fillRounded(ctx, zkX, zkY, zkW, 16, R4, listeningZoom ? 0xFFB45309 : (zkHov ? 0xFF1D4ED8 : 0xFF0F2342));
-                MoonweelPvpRuntime.drawRoundedBorder(ctx, zkX, zkY, zkW, 16, R4, listeningZoom ? 0xFFFBBF24 : 0xAA38BDF8);
+                MoonweelPvpRuntime.fillRounded(ctx, zkX, zkY, zkW, 16, R4, listeningZoom ? 0xFFB45309 : (zkHov ? 0xFF1D4ED8 : 0xFF0E213E));
+                MoonweelPvpRuntime.drawRoundedBorder(ctx, zkX, zkY, zkW, 16, R4, listeningZoom ? 0xFFFBBF24 : 0xCC38BDF8);
                 String zClip = font.method_27523(zkTxt, zkW - 6);
                 int ztw = font.method_1727(zClip);
-                ctx.method_51433(font, zClip, zkX + (zkW - ztw) / 2, zkY + 4, listeningZoom ? 0xFFFFFFFF : 0xFF7DD3FC, true);
+                ctx.method_51433(font, zClip, zkX + (zkW - ztw) / 2, zkY + 4, listeningZoom ? 0xFFFFFFFF : 0xFFBAE6FD, true);
             }
 
-            int swX = bx + cardW - 30;
+            // Smooth animated sliding toggle switch with colored halo
+            int swX = bx + cardW - 31;
             int swY = by + (cardH - 12) / 2;
-            MoonweelPvpRuntime.fillRounded(ctx, swX, swY, 22, 12, R4, on ? 0xFF0EA5E9 : 0xFF1E293B);
-            MoonweelPvpRuntime.fillRounded(ctx, on ? swX + 12 : swX + 2, swY + 2, 8, 8, R4, on ? 0xFFFFFFFF : 0xFF94A3B8);
+            if (tOn > 0.1f) {
+                drawSoftGlow(ctx, glowTex, swX + 12, swY + 6, 32, 22, accRgb, Math.round(tOn * 64f));
+            }
+            int trackRgb = mixRgb(0x1B263B, mixRgb(0x0284C7, accRgb, 0.65f), tOn);
+            int trackBorder = 0xFF000000 | mixRgb(0x2B3D5B, mixRgb(0xFFFFFF, accRgb, 0.45f), tOn);
+            MoonweelPvpRuntime.fillRounded(ctx, swX, swY, 23, 12, R4, 0xFF000000 | trackRgb);
+            MoonweelPvpRuntime.drawRoundedBorder(ctx, swX, swY, 23, 12, R4, trackBorder);
+            int knobX = swX + 2 + Math.round(tOn * 11.0f);
+            int knobCol = 0xFF000000 | mixRgb(0x94A3B8, 0xFFFFFF, tOn);
+            MoonweelPvpRuntime.fillRounded(ctx, knobX, swY + 2, 8, 8, R4, knobCol);
         }
 
-        // Bottom Keybinds Strip (Menü / Optic Zoom / HUD Editör) — always pinned cleanly inside panel
+        // Bottom Keybinds Strip (Menü / Optic Zoom / HUD Editör) — refined keycap styling
         int ky = Math.min(y + 5 * (cardH + gapY) + 2, y + h - 35);
-        ctx.method_51433(font, "Tuş Atamaları", x, ky, 0xFF94A3B8, false);
+        ctx.method_51433(font, "Tuş Atamaları", x, ky, 0xFFCBD5E1, false);
         String kbHint = capturingKeybind != null ? "Yeni tuşa bas (Sıfırla: ESC)" : "Değiştirmek için tuşa tıkla · Sıfırla: ESC";
         int hw = font.method_1727(kbHint);
         ctx.method_51433(font, kbHint, x + w - hw, ky, capturingKeybind != null ? 0xFFFBBF24 : 0xFF64748B, false);
@@ -1624,6 +1759,7 @@ public final class MoonweelClientScreen extends class_437 {
         int bodyY = py + headerH() + 1;
         for (int t = 0; t < TAB_NAMES.length; t++) {
             if (hit(mx, my, px + 8, bodyY + 6 + t * 24, railW - 16, 21)) {
+                if (activeTab != t) tabSwitchAtMs = System.currentTimeMillis();
                 activeTab = t;
                 previewShot = null;
                 capturingKeybind = null;

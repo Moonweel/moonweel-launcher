@@ -6,7 +6,7 @@ export const API_BASE = 'https://moonweel.net/api/launcher';
 
 // Single source of truth: the version baked into package.json by electron-builder.
 // (A hardcoded copy here could drift from the installer version and cause endless update loops.)
-const FALLBACK_APP_VERSION = '3.0.19';
+const FALLBACK_APP_VERSION = '3.0.20';
 export const APP_VERSION: string = (() => {
   try {
     const v = String(app?.getVersion?.() || '').trim();
