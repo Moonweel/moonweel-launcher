@@ -88,7 +88,7 @@ public final class MoonweelSocialBridge {
     public static List<ChatRecord> getRecentMessages() { return recentMessages; }
 
     public static synchronized void queueOutgoingChat(String rawText) {
-        String text = cleanPlain(rawText, 180);
+        String text = cleanPlain(rawText, 320);
         if (text.isEmpty() || chatOutboxFile == null) return;
         try {
             String esc = text.replace("\\", "\\\\").replace("\"", "\\\"");
@@ -182,7 +182,7 @@ public final class MoonweelSocialBridge {
                     long id = asLong(m.get("id"));
                     String user = cleanPlain(m.get("u"), 20);
                     String srv = cleanPlain(m.get("s"), 36);
-                    String text = cleanPlain(m.get("t"), 200);
+                    String text = cleanPlain(m.get("t"), 320);
                     if (!user.isEmpty() && !text.isEmpty()) {
                         snapshot.add(new ChatRecord(id, user, srv, text));
                     }

@@ -12,6 +12,7 @@ import net.minecraft.class_437;   // Screen
 import org.joml.Matrix3x2fStack;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -48,8 +49,12 @@ public final class MoonweelClientScreen extends class_437 {
     private static int skyPage = 0;
     private static int galleryPage = 0;
 
+    private static final int MAX_CHAT_LEN = 320;
     private final long openedAtMs = System.currentTimeMillis();
     private final StringBuilder chatDraft = new StringBuilder();
+    private int chatCursor = 0;
+    private int chatScroll = 0;
+    private boolean chatSelectAll = false;
     private MoonweelClientBridge.ShotItem previewShot = null;
     private String capturingKeybind = null; // "menu" | "zoom" | "hud"
     private String feedbackToast = "";
@@ -1061,6 +1066,54 @@ public final class MoonweelClientScreen extends class_437 {
     }
 
     // ==================== TAB 6: GLOBAL SOHBET ====================
+    private static final class WrappedChatLine {
+        final String user;
+        final String text;
+        WrappedChatLine(String user, String text) {
+            this.user = user;
+            this.text = text;
+        }
+    }
+
+    private static List<WrappedChatLine> wrapChatMessages(class_327 font, List<MoonweelSocialBridge.ChatRecord> msgs, int innerW) {
+        List<WrappedChatLine> lines = new ArrayList<>();
+        int startIdx = Math.max(0, msgs.size() - 40);
+        for (int i = startIdx; i < msgs.size(); i++) {
+            MoonweelSocialBridge.ChatRecord r = msgs.get(i);
+            int uw = font.method_1727(r.user);
+            String fullBody = " › " + r.text;
+            int firstW = Math.max(36, innerW - uw);
+            int contW = Math.max(48, innerW - 10);
+            String rem = fullBody;
+            boolean first = true;
+            int guard = 0;
+            while (!rem.isEmpty() && guard++ < 12) {
+                int limit = first ? firstW : contW;
+                if (font.method_1727(rem) <= limit) {
+                    lines.add(new WrappedChatLine(first ? r.user : null, rem));
+                    break;
+                }
+                String fit = font.method_27523(rem, limit);
+                if (fit.isEmpty()) {
+                    fit = rem.substring(0, 1);
+                }
+                int cut = fit.length();
+                if (cut < rem.length()) {
+                    int sp = fit.lastIndexOf(' ');
+                    if (sp > (first ? 3 : 1)) {
+                        cut = sp + 1;
+                    }
+                }
+                String chunk = rem.substring(0, cut).stripTrailing();
+                if (chunk.isEmpty()) chunk = fit;
+                lines.add(new WrappedChatLine(first ? r.user : null, chunk));
+                rem = rem.substring(cut).stripLeading();
+                first = false;
+            }
+        }
+        return lines;
+    }
+
     private void renderChatTab(class_332 ctx, class_327 font, int x, int y, int w, int h, int mx, int my) {
         int active = Math.max(1, MoonweelSocialBridge.getActiveCount());
         ctx.method_51433(font, "Moonweel Global Sohbet", x, y + 1, 0xFFFFFFFF, true);
@@ -1077,17 +1130,21 @@ public final class MoonweelClientScreen extends class_437 {
         if (msgs.isEmpty()) {
             ctx.method_51433(font, "Henüz mesaj yok. Aşağıdan yazıp Enter’a bas!", x + 10, boxY + boxH / 2 - 4, 0xFF64748B, false);
         } else {
-            int maxLines = Math.max(1, (boxH - 12) / 13);
-            int start = Math.max(0, msgs.size() - maxLines);
-            int ly = boxY + 7;
-            for (int i = start; i < msgs.size(); i++) {
-                MoonweelSocialBridge.ChatRecord r = msgs.get(i);
-                int uw = font.method_1727(r.user);
-                ctx.method_51433(font, r.user, x + 8, ly, 0xFF38BDF8, true);
-                String body = " › " + r.text;
-                String clipped = font.method_27523(body, Math.max(30, w - uw - 18));
-                ctx.method_51433(font, clipped, x + 8 + uw, ly, 0xFFE2E8F0, false);
-                ly += 13;
+            List<WrappedChatLine> lines = wrapChatMessages(font, msgs, Math.max(60, w - 16));
+            int lineH = 12;
+            int maxLines = Math.max(1, (boxH - 10) / lineH);
+            int start = Math.max(0, lines.size() - maxLines);
+            int ly = boxY + 6;
+            for (int i = start; i < lines.size(); i++) {
+                WrappedChatLine ln = lines.get(i);
+                if (ln.user != null) {
+                    int uw = font.method_1727(ln.user);
+                    ctx.method_51433(font, ln.user, x + 8, ly, 0xFF38BDF8, true);
+                    ctx.method_51433(font, ln.text, x + 8 + uw, ly, 0xFFE2E8F0, false);
+                } else {
+                    ctx.method_51433(font, ln.text, x + 16, ly, 0xFFCBD5E1, false);
+                }
+                ly += lineH;
             }
         }
 
@@ -1095,12 +1152,51 @@ public final class MoonweelClientScreen extends class_437 {
         int sendW = 56;
         int inpW = w - sendW - 5;
         MoonweelPvpRuntime.fillRounded(ctx, x, inpY, inpW, 22, R4, 0xD80A1324);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, inpY, inpW, 22, R4, 0x6038BDF8);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, inpY, inpW, 22, R4, chatSelectAll ? 0xCC38BDF8 : 0x6038BDF8);
         boolean blink = ((System.currentTimeMillis() / 480L) & 1L) == 0L;
-        String shown = chatDraft.length() == 0
-                ? "Launcher oyuncularına mesaj yaz..."
-                : font.method_27523(chatDraft.toString(), inpW - 18) + (blink ? "_" : "");
-        ctx.method_51433(font, shown, x + 7, inpY + 7, chatDraft.length() == 0 ? 0xFF64748B : 0xFFFFFFFF, false);
+
+        int len = chatDraft.length();
+        if (chatCursor < 0) chatCursor = 0;
+        if (chatCursor > len) chatCursor = len;
+
+        if (len == 0) {
+            chatScroll = 0;
+            chatSelectAll = false;
+            ctx.method_51433(font, "Mesaj yaz veya Ctrl+V ile yapıştır...", x + 7, inpY + 7, 0xFF64748B, false);
+            if (blink) {
+                ctx.method_25294(x + 7, inpY + 5, x + 8, inpY + 17, 0xFF38BDF8);
+            }
+        } else {
+            String full = chatDraft.toString();
+            String cntTxt = len + "/" + MAX_CHAT_LEN;
+            int cntW = font.method_1727(cntTxt);
+            int textMaxW = Math.max(40, inpW - cntW - 20);
+
+            if (chatScroll > chatCursor) chatScroll = chatCursor;
+            if (chatScroll > len) chatScroll = len;
+            while (chatScroll < chatCursor && font.method_1727(full.substring(chatScroll, chatCursor)) > textMaxW) {
+                chatScroll++;
+            }
+            while (chatScroll > 0 && font.method_1727(full.substring(chatScroll - 1)) <= textMaxW) {
+                chatScroll--;
+            }
+
+            String visible = font.method_27523(full.substring(chatScroll), textMaxW);
+            if (chatSelectAll) {
+                int selW = Math.min(textMaxW, font.method_1727(visible) + 2);
+                ctx.method_25294(x + 6, inpY + 4, x + 6 + selW, inpY + 18, 0x5538BDF8);
+            }
+            ctx.method_51433(font, visible, x + 7, inpY + 7, 0xFFFFFFFF, false);
+
+            if (blink && !chatSelectAll) {
+                int beforePx = font.method_1727(full.substring(chatScroll, chatCursor));
+                int caretX = Math.min(x + 7 + textMaxW, x + 7 + beforePx);
+                ctx.method_25294(caretX, inpY + 5, caretX + 1, inpY + 17, 0xFF38BDF8);
+            }
+
+            int cntColor = len >= (MAX_CHAT_LEN - 20) ? 0xFFFBBF24 : 0xFF64748B;
+            ctx.method_51433(font, cntTxt, x + inpW - cntW - 6, inpY + 7, cntColor, false);
+        }
 
         int sendX = x + inpW + 5;
         boolean sendHov = hit(mx, my, sendX, inpY, sendW, 22);
@@ -1153,8 +1249,63 @@ public final class MoonweelClientScreen extends class_437 {
         String text = chatDraft.toString().trim();
         if (text.isEmpty()) return;
         chatDraft.setLength(0);
+        chatCursor = 0;
+        chatScroll = 0;
+        chatSelectAll = false;
         MoonweelSocialBridge.queueOutgoingChat(text);
         toast("Mesaj gönderildi.");
+    }
+
+    private static long glfwWindowHandle() {
+        try {
+            class_310 mc = class_310.method_1551();
+            if (mc != null && mc.method_22683() != null) {
+                return mc.method_22683().method_4490();
+            }
+        } catch (Throwable ignored) {}
+        return 0L;
+    }
+
+    private static boolean isCtrlDown(long win) {
+        if (win == 0L) return false;
+        return GLFW.glfwGetKey(win, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
+                || GLFW.glfwGetKey(win, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
+    }
+
+    private static String sanitizePastedText(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(raw.length());
+        boolean lastSpace = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '\r' || c == '\n' || c == '\t') {
+                if (!lastSpace) {
+                    sb.append(' ');
+                    lastSpace = true;
+                }
+            } else if (c >= 32 && c != 127) {
+                sb.append(c);
+                lastSpace = (c == ' ');
+            }
+        }
+        return sb.toString();
+    }
+
+    private void insertIntoChat(String s) {
+        if (s == null || s.isEmpty()) return;
+        if (chatSelectAll) {
+            chatDraft.setLength(0);
+            chatCursor = 0;
+            chatScroll = 0;
+            chatSelectAll = false;
+        }
+        if (chatCursor < 0) chatCursor = 0;
+        if (chatCursor > chatDraft.length()) chatCursor = chatDraft.length();
+        int room = MAX_CHAT_LEN - chatDraft.length();
+        if (room <= 0) return;
+        String add = s.length() > room ? s.substring(0, room) : s;
+        chatDraft.insert(chatCursor, add);
+        chatCursor += add.length();
     }
 
     // ==================== INPUT HANDLING ====================
@@ -1215,8 +1366,14 @@ public final class MoonweelClientScreen extends class_437 {
             case TAB_CHAT -> {
                 int inpY = cy + ch - 22;
                 int sendW = 56;
+                int inpW = cw - sendW - 5;
                 if (hit(mx, my, cx + cw - sendW, inpY, sendW, 22)) {
                     submitChatDraft();
+                    return true;
+                }
+                if (hit(mx, my, cx, inpY, inpW, 22)) {
+                    chatSelectAll = false;
+                    chatCursor = chatDraft.length();
                     return true;
                 }
             }
@@ -1826,13 +1983,126 @@ public final class MoonweelClientScreen extends class_437 {
             return true;
         }
         int menuKey = MoonweelHudConfig.menuKeyCode > 0 ? MoonweelHudConfig.menuKeyCode : GLFW.GLFW_KEY_F9;
-        if (key == menuKey || (menuKey == GLFW.GLFW_KEY_F9 && key == GLFW.GLFW_KEY_RIGHT_SHIFT)) {
+        boolean isFunctionOrModMenuKey = menuKey >= 256;
+        if ((activeTab != TAB_CHAT || isFunctionOrModMenuKey)
+                && (key == menuKey || (menuKey == GLFW.GLFW_KEY_F9 && key == GLFW.GLFW_KEY_RIGHT_SHIFT))) {
             this.method_25419();
             return true;
         }
         if (activeTab == TAB_CHAT) {
-            if (key == GLFW.GLFW_KEY_BACKSPACE && chatDraft.length() > 0) {
-                chatDraft.deleteCharAt(chatDraft.length() - 1);
+            long win = glfwWindowHandle();
+            boolean ctrl = isCtrlDown(win);
+            if (ctrl) {
+                if (key == GLFW.GLFW_KEY_A) {
+                    if (chatDraft.length() > 0) {
+                        chatSelectAll = true;
+                        chatCursor = chatDraft.length();
+                    }
+                    return true;
+                }
+                if (key == GLFW.GLFW_KEY_C) {
+                    if (win != 0L && chatDraft.length() > 0) {
+                        try {
+                            GLFW.glfwSetClipboardString(win, chatDraft.toString());
+                            toast("Kopyalandı.");
+                        } catch (Throwable ignored) {}
+                    }
+                    return true;
+                }
+                if (key == GLFW.GLFW_KEY_X) {
+                    if (win != 0L && chatDraft.length() > 0) {
+                        try {
+                            GLFW.glfwSetClipboardString(win, chatDraft.toString());
+                        } catch (Throwable ignored) {}
+                        chatDraft.setLength(0);
+                        chatCursor = 0;
+                        chatScroll = 0;
+                        chatSelectAll = false;
+                        toast("Kesildi.");
+                    }
+                    return true;
+                }
+                if (key == GLFW.GLFW_KEY_V) {
+                    if (win != 0L) {
+                        try {
+                            String clip = GLFW.glfwGetClipboardString(win);
+                            String clean = sanitizePastedText(clip);
+                            if (!clean.isEmpty()) {
+                                int beforeLen = chatSelectAll ? 0 : chatDraft.length();
+                                insertIntoChat(clean);
+                                if (beforeLen + clean.length() > MAX_CHAT_LEN) {
+                                    toast("Yapıştırıldı (" + MAX_CHAT_LEN + " karakter sınırı).");
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                    return true;
+                }
+                if (key == GLFW.GLFW_KEY_BACKSPACE) {
+                    if (chatSelectAll) {
+                        chatDraft.setLength(0);
+                        chatCursor = 0;
+                        chatScroll = 0;
+                        chatSelectAll = false;
+                    } else if (chatCursor > 0) {
+                        int i = chatCursor;
+                        while (i > 0 && chatDraft.charAt(i - 1) == ' ') i--;
+                        while (i > 0 && chatDraft.charAt(i - 1) != ' ') i--;
+                        chatDraft.delete(i, chatCursor);
+                        chatCursor = i;
+                    }
+                    return true;
+                }
+            }
+            if (key == GLFW.GLFW_KEY_BACKSPACE) {
+                if (chatSelectAll) {
+                    chatDraft.setLength(0);
+                    chatCursor = 0;
+                    chatScroll = 0;
+                    chatSelectAll = false;
+                } else if (chatCursor > 0 && chatDraft.length() > 0) {
+                    chatDraft.deleteCharAt(chatCursor - 1);
+                    chatCursor--;
+                }
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_DELETE) {
+                if (chatSelectAll) {
+                    chatDraft.setLength(0);
+                    chatCursor = 0;
+                    chatScroll = 0;
+                    chatSelectAll = false;
+                } else if (chatCursor < chatDraft.length()) {
+                    chatDraft.deleteCharAt(chatCursor);
+                }
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_LEFT) {
+                if (chatSelectAll) {
+                    chatSelectAll = false;
+                    chatCursor = 0;
+                } else if (chatCursor > 0) {
+                    chatCursor--;
+                }
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_RIGHT) {
+                if (chatSelectAll) {
+                    chatSelectAll = false;
+                    chatCursor = chatDraft.length();
+                } else if (chatCursor < chatDraft.length()) {
+                    chatCursor++;
+                }
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_HOME) {
+                chatSelectAll = false;
+                chatCursor = 0;
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_END) {
+                chatSelectAll = false;
+                chatCursor = chatDraft.length();
                 return true;
             }
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
@@ -1846,11 +2116,12 @@ public final class MoonweelClientScreen extends class_437 {
     @Override
     public boolean method_25400(class_11905 input) {
         if (activeTab == TAB_CHAT) {
+            if (isCtrlDown(glfwWindowHandle())) return true;
             String s = input.method_74226();
-            if (s != null && !s.isEmpty() && chatDraft.length() < 160) {
-                char c = s.charAt(0);
-                if (c >= 32 && c != 127) {
-                    chatDraft.append(s);
+            if (s != null && !s.isEmpty()) {
+                String clean = sanitizePastedText(s);
+                if (!clean.isEmpty()) {
+                    insertIntoChat(clean);
                     return true;
                 }
             }

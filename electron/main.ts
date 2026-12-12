@@ -644,7 +644,7 @@ function appendSocialMessages(incoming: LauncherChatMessage[]): number {
       id: m.id,
       username: String(m.username).slice(0, 20),
       server: String(m.server || '').slice(0, 36),
-      text: String(m.text).slice(0, 200),
+      text: String(m.text).slice(0, 320),
       ts: Number(m.ts || Math.floor(Date.now() / 1000))
     });
     added++;
@@ -864,7 +864,7 @@ async function drainNativeChatOutbox(): Promise<void> {
       if (!raw.trim()) continue;
       try {
         const parsed = JSON.parse(raw);
-        const text = String(parsed?.text || '').trim().slice(0, 180);
+        const text = String(parsed?.text || '').trim().slice(0, 320);
         const srv = String(parsed?.server || socialCurrentServer || '').trim().slice(0, 36);
         const uname = (r.username || config?.activeUsername || '').trim();
         if (text && /^[A-Za-z0-9_]{3,16}$/.test(uname)) {
@@ -2857,7 +2857,7 @@ function registerIpc() {
     };
   });
   ipcMain.handle('social:send', async (_ev, rawText: string) => {
-    const text = String(rawText || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 200);
+    const text = String(rawText || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 320);
     if (!text) return { ok: false, error: 'Mesaj boş olamaz.' };
     const running = getRunningInstances();
     const run = running.find((r) => Boolean(r.sessionId)) || running[0];

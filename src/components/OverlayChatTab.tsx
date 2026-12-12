@@ -243,7 +243,7 @@ export const OverlayChatTab: React.FC<OverlayChatTabProps> = ({
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              maxLength={200}
+              maxLength={320}
               disabled={!hasValidNick || sending}
               placeholder={
                 hasValidNick
@@ -252,9 +252,9 @@ export const OverlayChatTab: React.FC<OverlayChatTabProps> = ({
               }
               className="w-full h-10 pl-3.5 pr-12 rounded-xl bg-inputBg border border-borderSubtle focus:border-accent outline-none text-[12.5px] text-white placeholder:text-slate-500 disabled:opacity-55 selectable"
             />
-            {draft.length >= 140 && (
-              <span className={`absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono tabular-nums ${draft.length >= 190 ? 'text-amber-300' : 'text-slate-400'}`}>
-                {draft.length}/200
+            {draft.length >= 220 && (
+              <span className={`absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono tabular-nums ${draft.length >= 300 ? 'text-amber-300' : 'text-slate-400'}`}>
+                {draft.length}/320
               </span>
             )}
           </div>
