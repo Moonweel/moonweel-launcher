@@ -51,7 +51,7 @@ const DEMO_PREVIEW_ITEMS: ContentItem[] = [
 
 export default function App() {
   const [config, setConfig] = useState<LauncherConfig | null>(null);
-  const [appVersion, setAppVersion] = useState('3.0.6');
+  const [appVersion, setAppVersion] = useState('3.0.7');
   const [showSplash, setShowSplash] = useState(true);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const lastLaunchConnectRef = useRef(false);

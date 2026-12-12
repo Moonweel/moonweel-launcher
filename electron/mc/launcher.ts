@@ -11,6 +11,7 @@ import {
   Profile,
   ensureInstanceStructure,
   getDataRoot,
+  getInstanceDir,
   getSharedAssetsDir,
   getSharedLibrariesDir,
   getSharedVersionsDir,
@@ -426,6 +427,45 @@ export function getLaunchingProfileIds(): string[] {
   return Array.from(launchingProfiles);
 }
 
+const VALID_DYNAMIC_FPS_STATES = new Set(['focused', 'hovered', 'unfocused', 'invisible', 'unplugged', 'abandoned']);
+
+/**
+ * Unconditionally heal config/dynamic_fps.json before every launch.
+ * Dynamic FPS 3.x uses PowerState.INVISIBLE (not MINIMIZED); any invalid enum key crashes Minecraft on startup.
+ */
+function healDynamicFpsConfig(instanceDir: string): void {
+  try {
+    const dfPath = path.join(instanceDir, 'config', 'dynamic_fps.json');
+    if (!fs.existsSync(dfPath)) return;
+    const raw = fs.readFileSync(dfPath, 'utf8').replace(/^\uFEFF/, '');
+    const df = JSON.parse(raw || '{}');
+    if (!df || typeof df !== 'object') return;
+    let dirty = false;
+    if (df.states && typeof df.states === 'object') {
+      if ('minimized' in df.states) {
+        if (!df.states.invisible && df.states.minimized && typeof df.states.minimized === 'object') {
+          df.states.invisible = df.states.minimized;
+        }
+        delete df.states.minimized;
+        dirty = true;
+      }
+      for (const k of Object.keys(df.states)) {
+        if (!VALID_DYNAMIC_FPS_STATES.has(k.toLowerCase())) {
+          delete df.states[k];
+          dirty = true;
+        }
+      }
+    }
+    if (dirty) {
+      fs.writeFileSync(dfPath, JSON.stringify(df, null, 2) + '\n', 'utf8');
+    }
+  } catch {
+    try {
+      fs.unlinkSync(path.join(instanceDir, 'config', 'dynamic_fps.json'));
+    } catch {}
+  }
+}
+
 /** Tune MoreCulling, EntityCulling and Sodium Extra configs safely without hiding PvP player nametags. */
 export function applyUltraFpsModConfigs(instanceDir: string): void {
   const cfgDir = path.join(instanceDir, 'config');
@@ -532,13 +572,14 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
     }
   } catch {}
   try {
-    // Ensure Dynamic FPS never throttles hovered windowed gameplay
+    // Ensure Dynamic FPS never throttles hovered windowed gameplay and only uses valid PowerState keys
     const dfPath = path.join(cfgDir, 'dynamic_fps.json');
     if (fs.existsSync(dfPath)) {
       const df = JSON.parse(fs.readFileSync(dfPath, 'utf8').replace(/^\uFEFF/, '') || '{}');
       df.states = df.states || {};
+      delete df.states.minimized;
       df.states.hovered = { ...(df.states.hovered || {}), frame_rate_target: 0 };
-      df.states.minimized = { ...(df.states.minimized || {}), frame_rate_target: 15 };
+      df.states.invisible = { ...(df.states.invisible || {}), frame_rate_target: 15 };
       fs.writeFileSync(dfPath, JSON.stringify(df, null, 2) + '\n', 'utf8');
     }
   } catch {}
@@ -1115,12 +1156,19 @@ function scanModsFolderFast(instanceDir: string, blacklist: BlacklistPayload): M
   return fresh;
 }
 
-/** Pre-warm blacklist and Java detection in the background right after launcher startup so clicking Play feels instant. */
+/** Pre-warm blacklist, Java detection, and active sky pack in the background right after launcher startup so clicking Play is instant. */
 export function warmLaunchEnvironment(cfg: LauncherConfig): void {
   fetchBlacklist(true).catch(() => {});
   const active = cfg.profiles.find((p) => p.id === cfg.activeProfileId) || cfg.profiles[0];
   const major = active?.mcVersion?.startsWith('1.16') || active?.mcVersion?.startsWith('1.12') || active?.mcVersion?.startsWith('1.8') ? 8 : 21;
   detectJavaFast(major, major === 21 ? cfg.settings.javaPath : undefined).catch(() => {});
+  if (active) {
+    try {
+      const dir = getInstanceDir(active.id);
+      healDynamicFpsConfig(dir);
+      syncActiveSkyPackIfOutdated(dir, APP_VERSION).catch(() => {});
+    } catch {}
+  }
 }
 
 export async function launchProfile(
@@ -1434,6 +1482,7 @@ export async function launchProfile(
     }
     ensureWindowsHighPerfGpu(javaInfo.path);
     migrateLegacyThreadTweak(instanceDir, (l) => pushLog(cb, profileId, l));
+    healDynamicFpsConfig(instanceDir);
     if (cfg.settings.fpsPreset === 'ultra') {
       try {
         const boostMarker = path.join(instanceDir, 'config', '.mw-fps-boost-v305');
@@ -1441,18 +1490,12 @@ export async function launchProfile(
           applyUltraFpsModConfigs(instanceDir);
           fs.mkdirSync(path.join(instanceDir, 'config'), { recursive: true });
           fs.writeFileSync(boostMarker, new Date().toISOString() + '\n', 'utf8');
-          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru v3.0.5 (Sodium paralel chunk / DynamicFPS / ImmediatelyFast / Culling) uygulandı.');
+          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru (Sodium paralel chunk / DynamicFPS / ImmediatelyFast / Culling) uygulandı.');
         }
       } catch {}
     }
-    // Fast non-blocking sky check (capped at 450 ms so clicking Play spawns Minecraft near-instantly)
-    const refreshedSky = await Promise.race([
-      syncActiveSkyPackIfOutdated(instanceDir, APP_VERSION).catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 450))
-    ]);
-    if (refreshedSky) {
-      pushLog(cb, profileId, `[Moonweel] Gökyüzü paketi güncel sürüme yenilendi: ${refreshedSky}`);
-    }
+    // Never block spawning javaw.exe on sky pack network/SHA checks — refresh in background for next reload
+    syncActiveSkyPackIfOutdated(instanceDir, APP_VERSION).catch(() => null);
     ensureMoonweelBridgeMod(instanceDir, profile, (l) => pushLog(cb, profileId, l));
     const hasNativeClient = (profile.loader === 'fabric' || profile.loader === 'quilt') && supportsLiveBridge(profile.mcVersion);
     if (hasNativeClient) {
@@ -1547,11 +1590,12 @@ export async function launchProfile(
         .replace(/-XX:SurvivorRatio=\S+/g, '')
         .trim();
     }
-    // Pre-allocate up to 3 GB so heap pages are warm immediately without mid-PvP page-fault stutters
-    const preallocXms = Math.min(3072, memMb);
+    // Start with a snappy 1 GB initial heap so JVM boots instantly instead of zero-touching 3 GB before main()
+    const preallocXms = Math.min(1024, memMb);
     const jvmArgs: string[] = [
       `-Xms${preallocXms}M`,
       `-Xmx${memMb}M`,
+      '-Djava.net.preferIPv4Stack=true',
       '-Duser.language=en',
       '-Duser.country=US',
       '-Dminecraft.launcher.brand=moonweel',

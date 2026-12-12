@@ -269,7 +269,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       id: 'ultra',
       title: 'Ultra FPS (G1GC Pro)',
       badge: en ? 'Recommended' : 'Önerilen',
-      desc: 'Belleği açılışta ön-tahsis eder (-Xms = -Xmx, AlwaysPreTouch) ve G1GC duraklamalarını 35ms altına hedefler.'
+      desc: 'Hızlı açılış (-Xms1G) ve 20ms altı G1GC düşük gecikme ayarıyla maksimum FPS ve akıcı PvP performansı sunar.'
     },
     {
       id: 'zgc',
