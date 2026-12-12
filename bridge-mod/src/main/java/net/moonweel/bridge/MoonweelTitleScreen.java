@@ -31,6 +31,7 @@ public final class MoonweelTitleScreen extends class_437 {
     private static final int[] R8 = MoonweelPvpRuntime.buildInsets(8);
     private static final int[] R12 = MoonweelPvpRuntime.buildInsets(12);
     private static final int[] R14 = MoonweelPvpRuntime.buildInsets(14);
+    private static final int[] R16 = MoonweelPvpRuntime.buildInsets(16);
 
     // Precomputed zero-allocation drifting cherry petals & warm golden lantern fireflies
     private static final int PARTICLE_COUNT = 36;
@@ -103,7 +104,7 @@ public final class MoonweelTitleScreen extends class_437 {
     private int getFbW(class_310 mc) {
         try {
             class_1041 w = mc.method_22683();
-            if (w != null && w.method_4480() > 0) return w.method_4480();
+            if (w != null && w.method_4489() > 0) return w.method_4489(); // getFramebufferWidth()
         } catch (Throwable ignored) {}
         return Math.max(1, this.field_22789);
     }
@@ -111,7 +112,7 @@ public final class MoonweelTitleScreen extends class_437 {
     private int getFbH(class_310 mc) {
         try {
             class_1041 w = mc.method_22683();
-            if (w != null && w.method_4502() > 0) return w.method_4502();
+            if (w != null && w.method_4506() > 0) return w.method_4506(); // getFramebufferHeight()
         } catch (Throwable ignored) {}
         return Math.max(1, this.field_22790);
     }
@@ -202,41 +203,42 @@ public final class MoonweelTitleScreen extends class_437 {
         }
 
         // 3) Crisp High-DPI Corner Pills
-        renderTopCorners(ctx, mc, font, fbW, u, nowMs);
+        renderTopCorners(ctx, mc, font, fbW, fbH, u, nowMs);
 
         // 4) Centered Native-HD Floating 3D MOONWEEL Logo + Butter-Smooth Glass Pill Buttons
         float openT = Math.min(1.0f, (nowMs - openedAtMs) / 210.0f);
         float openEase = 1.0f - (float) Math.pow(1.0 - openT, 3.0);
 
-        int menuW = Math.round(490 * u);
-        int pillH = Math.round(50 * u);
+        int menuW = Math.round(540 * u);
+        int pillH = Math.round(48 * u);
         int heroH = Math.round(54 * u);
         int gap = Math.round(12 * u);
         int smGap = Math.round(10 * u);
-        int logoW = Math.round(540 * u);
+        int logoW = Math.round(600 * u);
         class_2960 logoTex = MoonweelClientBridge.getOrLoadTitleLogo(mc);
-        int logoH = Math.max(Math.round(90 * u), Math.round(logoW / Math.max(2.0f, MoonweelClientBridge.getTitleLogoAspect())));
-        int gapLogo = Math.round(42 * u);
+        int logoH = Math.max(Math.round(96 * u), Math.round(logoW / Math.max(2.0f, MoonweelClientBridge.getTitleLogoAspect())));
+        int gapLogo = Math.round(38 * u);
         int stackH = heroH + pillH * 4 + gap * 4;
         int totalH = logoH + gapLogo + stackH;
 
         int cx = fbW / 2;
-        int topY = (fbH - totalH) / 2 - Math.round(12 * u) + Math.round((1.0f - openEase) * 18.0f * u);
+        int topY = (fbH - totalH) / 2 - Math.round(12 * u) + Math.round((1.0f - openEase) * 16.0f * u);
         int leftX = cx - menuW / 2;
 
         // Floating 3D MOONWEEL Logo at native 1:1 physical HD + FilterMode.LINEAR
-        float floatY = (float) Math.sin(nowMs * 0.0020) * 3.2f * u;
+        float floatY = (float) Math.sin(nowMs * 0.0020) * 3.0f * u;
         int lx = cx - logoW / 2;
         int ly = Math.round(topY + floatY);
         if (logoTex != null) {
             ctx.method_70845(logoTex, lx, ly, lx + logoW, ly + logoH, 0f, 1f, 0f, 1f);
         } else {
-            drawScaledCentered(ctx, font, "MOONWEEL", cx, ly + logoH / 2, 5.2f * u, 0xFF38BDF8);
+            drawScaledCentered(ctx, font, "MOONWEEL", cx, ly + logoH / 2, 5.0f * u, 0xFF38BDF8);
         }
 
         int y0 = topY + logoH + gapLogo;
         float hRate = 1.0f - (float) Math.exp(-dt * 17.0f);
-        float txtSc = Math.max(1.25f, 2.25f * u);
+        // Exact integer pixel scale (2.0 on 900p–1080p, 3.0 on 1440p/4K) for razor-sharp Minecraft typography
+        float txtSc = fbH >= 1400 ? 3.0f : (fbH >= 820 ? 2.0f : 1.5f);
 
         // Row 1: 1-Click moonweel.net Join
         drawSmoothPill(ctx, font, 0, leftX, y0, menuW, heroH, "▶  moonweel.net’e Katıl", txtSc, true, false, mx, my, hRate);
@@ -251,8 +253,8 @@ public final class MoonweelTitleScreen extends class_437 {
 
         // Row 4: [Ayarlar] [F9] [Mod]
         int y3 = y2 + pillH + gap;
-        int f9W = Math.round(84 * u);
-        int modW = Math.round(84 * u);
+        int f9W = Math.round(92 * u);
+        int modW = Math.round(92 * u);
         int optW = menuW - f9W - modW - smGap * 2;
         drawSmoothPill(ctx, font, 3, leftX, y3, optW, pillH, "Ayarlar", txtSc, false, false, mx, my, hRate);
         drawSmoothPill(ctx, font, 4, leftX + optW + smGap, y3, f9W, pillH, "F9", txtSc, true, false, mx, my, hRate);
@@ -266,51 +268,51 @@ public final class MoonweelTitleScreen extends class_437 {
         drawSmoothGlobePill(ctx, 7, leftX + quitW + smGap, y4, langW, pillH, u, mx, my, hRate);
 
         if (nowMs < toastUntilMs && !toastMsg.isEmpty()) {
-            float ts = 1.9f * u;
+            float ts = txtSc;
             int tw = Math.round(font.method_1727(toastMsg) * ts) + Math.round(36 * u);
-            int th = Math.round(36 * u);
-            int ty = y4 + pillH + Math.round(16 * u);
+            int th = Math.round(38 * u);
+            int ty = y4 + pillH + Math.round(14 * u);
             MoonweelPvpRuntime.fillRounded(ctx, cx - tw / 2, ty, tw, th, R12, 0xEA0B1322);
             MoonweelPvpRuntime.drawRoundedBorder(ctx, cx - tw / 2, ty, tw, th, R12, 0xFF38BDF8);
             drawScaledCentered(ctx, font, toastMsg, cx, ty + th / 2, ts, 0xFF7DD3FC);
         }
 
-        // 5) Crisp High-DPI Footer
-        float footSc = Math.max(1.1f, 1.85f * u);
+        // 5) Crisp High-DPI Footer (exact integer pixel font scale)
+        float footSc = fbH >= 1400 ? 3.0f : (fbH >= 820 ? 2.0f : 1.0f);
         String leftFoot = "Moonweel Client v3.0  ·  Minecraft 1.21.11";
         String rightFoot = "Copyright Mojang AB. Do not distribute!";
-        int fy = fbH - Math.round(28 * u);
-        drawScaledText(ctx, font, leftFoot, Math.round(22 * u), fy, footSc, 0xF0FFFFFF);
+        int fy = fbH - Math.round(30 * u);
+        drawScaledText(ctx, font, leftFoot, Math.round(24 * u), fy, footSc, 0xF0FFFFFF);
         int rw = Math.round(font.method_1727(rightFoot) * footSc);
-        drawScaledText(ctx, font, rightFoot, fbW - rw - Math.round(22 * u), fy, footSc, 0xCCFFFFFF);
+        drawScaledText(ctx, font, rightFoot, fbW - rw - Math.round(24 * u), fy, footSc, 0xCCFFFFFF);
 
         mats.popMatrix();
     }
 
-    private void renderTopCorners(class_332 ctx, class_310 mc, class_327 font, int fbW, float u, long nowMs) {
-        float sc = Math.max(1.15f, 1.85f * u);
+    private void renderTopCorners(class_332 ctx, class_310 mc, class_327 font, int fbW, int fbH, float u, long nowMs) {
+        float sc = fbH >= 1400 ? 3.0f : (fbH >= 820 ? 2.0f : 1.0f);
         int pad = Math.round(22 * u);
-        int pillH = Math.round(38 * u);
+        int pillH = Math.round(40 * u);
 
         int activeClients = Math.max(1, MoonweelSocialBridge.getActiveCount());
         String liveTxt = "moonweel.net · " + activeClients + " Aktif";
-        int lw = Math.round(font.method_1727(liveTxt) * sc) + Math.round(42 * u);
-        MoonweelPvpRuntime.fillRounded(ctx, pad, pad, lw, pillH, R12, 0xB40C1220);
+        int lw = Math.round(font.method_1727(liveTxt) * sc) + Math.round(48 * u);
+        MoonweelPvpRuntime.fillRounded(ctx, pad, pad, lw, pillH, R12, 0xBA0C1220);
         MoonweelPvpRuntime.drawRoundedBorder(ctx, pad, pad, lw, pillH, R12, 0x55FFFFFF);
-        int dotS = Math.max(6, Math.round(9 * u));
+        int dotS = Math.max(8, Math.round(10 * u));
         int dotCol = ((nowMs / 650L) & 1L) == 0L ? 0xFF34D399 : 0xFF10B981;
-        MoonweelPvpRuntime.fillRounded(ctx, pad + Math.round(13 * u), pad + (pillH - dotS) / 2, dotS, dotS, R8, dotCol);
-        drawScaledText(ctx, font, liveTxt, pad + Math.round(30 * u), pad + Math.round((pillH - 8 * sc) * 0.5f), sc, 0xFFF8FAFC);
+        MoonweelPvpRuntime.fillRounded(ctx, pad + Math.round(14 * u), pad + (pillH - dotS) / 2, dotS, dotS, R8, dotCol);
+        drawScaledText(ctx, font, liveTxt, pad + Math.round(33 * u), pad + Math.round((pillH - 7.5f * sc) * 0.5f), sc, 0xFFF8FAFC);
 
         MoonweelNativeOverlay.UiMediaView mv = MoonweelNativeOverlay.getUiMediaView(mc);
         if (mv.hasTrack && mv.playing && !mv.title.isEmpty()) {
             String songTxt = "♪ " + font.method_27523(mv.title, 115);
-            int spW = Math.round(font.method_1727(songTxt) * sc) + Math.round(28 * u);
+            int spW = Math.round(font.method_1727(songTxt) * sc) + Math.round(30 * u);
             int sx = pad + lw + Math.round(12 * u);
-            if (sx + spW < fbW - Math.round(300 * u)) {
-                MoonweelPvpRuntime.fillRounded(ctx, sx, pad, spW, pillH, R12, 0xB40A1914);
+            if (sx + spW < fbW - Math.round(320 * u)) {
+                MoonweelPvpRuntime.fillRounded(ctx, sx, pad, spW, pillH, R12, 0xBA0A1914);
                 MoonweelPvpRuntime.drawRoundedBorder(ctx, sx, pad, spW, pillH, R12, 0x7034D399);
-                drawScaledText(ctx, font, songTxt, sx + Math.round(14 * u), pad + Math.round((pillH - 8 * sc) * 0.5f), sc, 0xFFA7F3D0);
+                drawScaledText(ctx, font, songTxt, sx + Math.round(15 * u), pad + Math.round((pillH - 7.5f * sc) * 0.5f), sc, 0xFFA7F3D0);
             }
         }
 
@@ -321,13 +323,13 @@ public final class MoonweelTitleScreen extends class_437 {
                 if (un != null && !un.isBlank()) user = un;
             }
         } catch (Throwable ignored) {}
-        int uw = Math.round(font.method_1727(user) * sc) + Math.round(44 * u);
+        int uw = Math.round(font.method_1727(user) * sc) + Math.round(50 * u);
         int ux = fbW - uw - pad;
-        MoonweelPvpRuntime.fillRounded(ctx, ux, pad, uw, pillH, R12, 0xB40C1220);
+        MoonweelPvpRuntime.fillRounded(ctx, ux, pad, uw, pillH, R12, 0xBA0C1220);
         MoonweelPvpRuntime.drawRoundedBorder(ctx, ux, pad, uw, pillH, R12, 0x55FFFFFF);
-        int avS = Math.max(10, Math.round(14 * u));
-        MoonweelPvpRuntime.fillRounded(ctx, ux + Math.round(12 * u), pad + (pillH - avS) / 2, avS, avS, R8, 0xFF38BDF8);
-        drawScaledText(ctx, font, user, ux + Math.round(32 * u), pad + Math.round((pillH - 8 * sc) * 0.5f), sc, 0xFFFFFFFF);
+        int avS = Math.max(12, Math.round(16 * u));
+        MoonweelPvpRuntime.fillRounded(ctx, ux + Math.round(13 * u), pad + (pillH - avS) / 2, avS, avS, R8, 0xFF38BDF8);
+        drawScaledText(ctx, font, user, ux + Math.round(36 * u), pad + Math.round((pillH - 7.5f * sc) * 0.5f), sc, 0xFFFFFFFF);
     }
 
     private void drawSmoothPill(
@@ -338,13 +340,13 @@ public final class MoonweelTitleScreen extends class_437 {
         float t = hoverLerp[idx];
 
         // Soft floating drop shadow
-        MoonweelPvpRuntime.fillRounded(ctx, x, y + 4, w, h, R14, 0x50040812);
+        MoonweelPvpRuntime.fillRounded(ctx, x, y + 4, w, h, R16, 0x52040812);
 
         // Smooth outer luminous hover aura
         if (t > 0.03f) {
             int haloRgb = dangerAccent ? 0xF43F5E : 0x38BDF8;
-            int haloA = Math.round(t * 58f);
-            MoonweelPvpRuntime.fillRounded(ctx, x - 3, y - 3, w + 6, h + 6, R14, (haloA << 24) | haloRgb);
+            int haloA = Math.round(t * 60f);
+            MoonweelPvpRuntime.fillRounded(ctx, x - 3, y - 3, w + 6, h + 6, R16, (haloA << 24) | haloRgb);
         }
 
         int idleBg = dangerAccent ? 0xDC1B121D : (sapphireAccent ? 0xE20E1D33 : 0xDC111724);
@@ -358,10 +360,10 @@ public final class MoonweelTitleScreen extends class_437 {
                 ? (t > 0.25f ? 0xFFFFFFFF : 0xFFFECDD3)
                 : (sapphireAccent ? (t > 0.25f ? 0xFFFFFFFF : 0xFFE0F2FE) : 0xFFFFFFFF);
 
-        MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R14, bg);
+        MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R16, bg);
         // Double-pixel smooth hairline border at 1080p for crisp modern esports look
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, y, w, h, R14, border);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, x + 1, y + 1, w - 2, h - 2, R12, (border & 0x00FFFFFF) | 0x44000000);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, y, w, h, R16, border);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, x + 1, y + 1, w - 2, h - 2, R14, (border & 0x00FFFFFF) | 0x44000000);
 
         drawScaledCentered(ctx, font, label, x + w / 2, y + h / 2, txtSc, textCol);
     }
@@ -371,16 +373,16 @@ public final class MoonweelTitleScreen extends class_437 {
         hoverLerp[idx] += ((hov ? 1f : 0f) - hoverLerp[idx]) * rate;
         float t = hoverLerp[idx];
 
-        MoonweelPvpRuntime.fillRounded(ctx, x, y + 4, w, h, R14, 0x50040812);
+        MoonweelPvpRuntime.fillRounded(ctx, x, y + 4, w, h, R16, 0x52040812);
         int bg = MoonweelPvpRuntime.lerpColor(0xDC111724, 0xEE182840, t);
         int border = MoonweelPvpRuntime.lerpColor(0x48FFFFFF, 0xFF7DD3FC, t);
         int col = MoonweelPvpRuntime.lerpColor(0xFFE2E8F0, 0xFF7DD3FC, t);
 
-        MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R14, bg);
-        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, y, w, h, R14, border);
+        MoonweelPvpRuntime.fillRounded(ctx, x, y, w, h, R16, bg);
+        MoonweelPvpRuntime.drawRoundedBorder(ctx, x, y, w, h, R16, border);
 
-        // Crisp high-DPI 18x18 globe icon
-        int s = Math.max(14, Math.round(18 * u));
+        // Crisp high-DPI 20x20 globe icon
+        int s = Math.max(16, Math.round(20 * u));
         int ix = x + (w - s) / 2;
         int iy = y + (h - s) / 2;
         int th = Math.max(2, Math.round(2 * u));
@@ -401,7 +403,7 @@ public final class MoonweelTitleScreen extends class_437 {
     private static void drawScaledCentered(class_332 ctx, class_327 font, String txt, int cx, int cy, float sc, int argb) {
         int lw = font.method_1727(txt);
         int x = Math.round(cx - (lw * sc) * 0.5f);
-        int y = Math.round(cy - (8.0f * sc) * 0.5f);
+        int y = Math.round(cy - (7.5f * sc) * 0.5f);
         drawScaledText(ctx, font, txt, x, y, sc, argb);
     }
 
@@ -419,14 +421,14 @@ public final class MoonweelTitleScreen extends class_437 {
         double my = click.comp_4799() * ((double) fbH / (double) sh);
         float u = uiUnit(fbW, fbH);
 
-        int menuW = Math.round(490 * u);
-        int pillH = Math.round(50 * u);
+        int menuW = Math.round(540 * u);
+        int pillH = Math.round(48 * u);
         int heroH = Math.round(54 * u);
         int gap = Math.round(12 * u);
         int smGap = Math.round(10 * u);
-        int logoW = Math.round(540 * u);
-        int logoH = Math.max(Math.round(90 * u), Math.round(logoW / Math.max(2.0f, MoonweelClientBridge.getTitleLogoAspect())));
-        int gapLogo = Math.round(42 * u);
+        int logoW = Math.round(600 * u);
+        int logoH = Math.max(Math.round(96 * u), Math.round(logoW / Math.max(2.0f, MoonweelClientBridge.getTitleLogoAspect())));
+        int gapLogo = Math.round(38 * u);
         int stackH = heroH + pillH * 4 + gap * 4;
         int totalH = logoH + gapLogo + stackH;
 
@@ -454,8 +456,8 @@ public final class MoonweelTitleScreen extends class_437 {
         }
         // Row 4: Options | F9 | Mod
         int y3 = y2 + pillH + gap;
-        int f9W = Math.round(84 * u);
-        int modW = Math.round(84 * u);
+        int f9W = Math.round(92 * u);
+        int modW = Math.round(92 * u);
         int optW = menuW - f9W - modW - smGap * 2;
         if (hit(mx, my, leftX, y3, optW, pillH)) {
             mc.method_1507(new class_429(this, mc.field_1690));
