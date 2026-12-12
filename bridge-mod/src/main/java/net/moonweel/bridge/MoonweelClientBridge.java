@@ -93,6 +93,42 @@ public final class MoonweelClientBridge {
     private static class_2960 titleBgTexId = null;
     private static class_1043 titleBgTexObj = null;
 
+    private static boolean titleLogoTried = false;
+    private static class_2960 titleLogoTexId = null;
+    private static class_1043 titleLogoTexObj = null;
+    private static float titleLogoAspect = 3.4f;
+
+    public static float getTitleLogoAspect() {
+        return titleLogoAspect;
+    }
+
+    public static class_2960 getOrLoadTitleLogo(class_310 mc) {
+        if (titleLogoTexId != null) return titleLogoTexId;
+        if (titleLogoTried || mc == null) return null;
+        titleLogoTried = true;
+        try (var is = MoonweelClientBridge.class.getResourceAsStream("/assets/moonweel-bridge/title_logo.png")) {
+            if (is == null) return null;
+            byte[] bytes = is.readAllBytes();
+            if (bytes.length < 128) return null;
+            class_1060 tm = mc.method_1531();
+            if (tm == null) return null;
+            class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
+            int iw = img.method_4307();
+            int ih = img.method_4323();
+            if (iw > 0 && ih > 0) {
+                titleLogoAspect = (float) iw / (float) ih;
+            }
+            class_2960 id = class_2960.method_60655("moonweel", "title_logo");
+            class_1043 tex = new class_1043(() -> "moonweel_title_logo", img);
+            tm.method_4616(id, tex);
+            titleLogoTexObj = tex;
+            titleLogoTexId = id;
+            return id;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     public static class_2960 getOrLoadTitleBackdrop(class_310 mc) {
         if (titleBgTexId != null) return titleBgTexId;
         if (titleBgTried || mc == null) return null;
