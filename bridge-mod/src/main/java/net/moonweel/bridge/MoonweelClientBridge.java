@@ -109,6 +109,63 @@ public final class MoonweelClientBridge {
     private static class_2960 titleBgTexId = null;
     private static class_1043 titleBgTexObj = null;
 
+    private static boolean fxGlowTried = false;
+    private static class_2960 fxGlowTexId = null;
+    private static class_1043 fxGlowTexObj = null;
+
+    private static boolean fxPetalTried = false;
+    private static class_2960 fxPetalTexId = null;
+    private static class_1043 fxPetalTexObj = null;
+
+    private static boolean fxSunrayTried = false;
+    private static class_2960 fxSunrayTexId = null;
+    private static class_1043 fxSunrayTexObj = null;
+
+    private static class_2960 loadEmbeddedSmoothTex(class_310 mc, String resourcePath, String texKey) {
+        if (mc == null) return null;
+        try (var is = MoonweelClientBridge.class.getResourceAsStream(resourcePath)) {
+            if (is == null) return null;
+            byte[] bytes = is.readAllBytes();
+            if (bytes.length < 32) return null;
+            class_1060 tm = mc.method_1531();
+            if (tm == null) return null;
+            class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
+            class_2960 id = class_2960.method_60655("moonweel", texKey);
+            class_1043 tex = new SmoothTexture("moonweel_" + texKey, img);
+            tm.method_4616(id, tex);
+            if ("fx_glow".equals(texKey)) fxGlowTexObj = tex;
+            else if ("fx_petal".equals(texKey)) fxPetalTexObj = tex;
+            else if ("fx_sunray".equals(texKey)) fxSunrayTexObj = tex;
+            return id;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static class_2960 getOrLoadFxGlow(class_310 mc) {
+        if (fxGlowTexId != null) return fxGlowTexId;
+        if (fxGlowTried || mc == null) return null;
+        fxGlowTried = true;
+        fxGlowTexId = loadEmbeddedSmoothTex(mc, "/assets/moonweel-bridge/fx_glow.png", "fx_glow");
+        return fxGlowTexId;
+    }
+
+    public static class_2960 getOrLoadFxPetal(class_310 mc) {
+        if (fxPetalTexId != null) return fxPetalTexId;
+        if (fxPetalTried || mc == null) return null;
+        fxPetalTried = true;
+        fxPetalTexId = loadEmbeddedSmoothTex(mc, "/assets/moonweel-bridge/fx_petal.png", "fx_petal");
+        return fxPetalTexId;
+    }
+
+    public static class_2960 getOrLoadFxSunray(class_310 mc) {
+        if (fxSunrayTexId != null) return fxSunrayTexId;
+        if (fxSunrayTried || mc == null) return null;
+        fxSunrayTried = true;
+        fxSunrayTexId = loadEmbeddedSmoothTex(mc, "/assets/moonweel-bridge/fx_sunray.png", "fx_sunray");
+        return fxSunrayTexId;
+    }
+
     private static boolean titleLogoTried = false;
     private static class_2960 titleLogoTexId = null;
     private static class_1043 titleLogoTexObj = null;
