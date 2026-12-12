@@ -85,6 +85,32 @@ public final class MoonweelClientBridge {
     private static final Map<String, class_1043> shotTexObjs = new LinkedHashMap<>();
     private static int shotTexSeq = 0;
 
+    private static boolean brandLogoTried = false;
+    private static class_2960 brandLogoTexId = null;
+    private static class_1043 brandLogoTexObj = null;
+
+    public static class_2960 getOrLoadBrandLogo(class_310 mc) {
+        if (brandLogoTexId != null) return brandLogoTexId;
+        if (brandLogoTried || mc == null) return null;
+        brandLogoTried = true;
+        try (var is = MoonweelClientBridge.class.getResourceAsStream("/assets/moonweel-bridge/icon.png")) {
+            if (is == null) return null;
+            byte[] bytes = is.readAllBytes();
+            if (bytes.length < 32) return null;
+            class_1060 tm = mc.method_1531();
+            if (tm == null) return null;
+            class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
+            class_2960 id = class_2960.method_60655("moonweel", "brand_logo");
+            class_1043 tex = new class_1043(() -> "moonweel_brand_logo", img);
+            tm.method_4616(id, tex);
+            brandLogoTexObj = tex;
+            brandLogoTexId = id;
+            return id;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static final AtomicLong actionSeq = new AtomicLong(System.currentTimeMillis());
 
     static void init(Path cfgDir) {

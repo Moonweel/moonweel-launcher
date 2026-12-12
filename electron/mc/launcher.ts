@@ -32,7 +32,7 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-2.3.0.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-2.4.0.jar';
 
 function supportsLiveBridge(mcVersion: string): boolean {
   const parts = mcVersion.split('.').map((x) => parseInt(x, 10) || 0);
@@ -1536,6 +1536,9 @@ export async function launchProfile(
       rawJvm = JVM_PRESETS.ultra;
     } else if (javaInfo.major >= 24 && rawJvm.includes('ZGenerational')) {
       rawJvm = rawJvm.replace(/-XX:\+ZGenerational\b/g, '').trim();
+    }
+    if (rawJvm.includes('UseSIMDForMemoryOps')) {
+      rawJvm = rawJvm.replace(/-XX:[+-]UseSIMDForMemoryOps\b/g, '').replace(/\s+/g, ' ').trim();
     }
     if (memMb < 3072) {
       rawJvm = rawJvm

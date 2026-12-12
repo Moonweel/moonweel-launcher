@@ -139,6 +139,14 @@ public final class MoonweelPvpRuntime {
         return sprintLatched;
     }
 
+    public static int getCachedFps() {
+        return cachedFps;
+    }
+
+    public static int getCachedPing() {
+        return cachedPing;
+    }
+
     public static void suppressMenuToggle(long durationMs) {
         menuToggleSuppressUntilMs = System.currentTimeMillis() + Math.max(100L, durationMs);
         prevMenuKeyDown = true;
@@ -945,10 +953,24 @@ public final class MoonweelPvpRuntime {
         if (w <= 2 || h <= 2) return;
         int r = Math.min(insets.length, Math.min(w / 2, h / 2));
         int topInset = r > 0 ? insets[0] : 0;
+        // Top & bottom edges
         ctx.method_25294(x + topInset, y, x + w - topInset, y + 1, argb);
         ctx.method_25294(x + topInset, y + h - 1, x + w - topInset, y + h, argb);
+        // Left & right edges
         ctx.method_25294(x, y + r, x + 1, y + h - r, argb);
         ctx.method_25294(x + w - 1, y + r, x + w, y + h - r, argb);
+        // Continuous corner arc pixels (eliminates corner gaps on rounded cards & buttons)
+        for (int dy = 1; dy < r; dy++) {
+            int cur = insets[dy];
+            int prev = insets[dy - 1];
+            int span = Math.max(1, prev - cur);
+            // Top-left & Top-right
+            ctx.method_25294(x + cur, y + dy, x + cur + span, y + dy + 1, argb);
+            ctx.method_25294(x + w - cur - span, y + dy, x + w - cur, y + dy + 1, argb);
+            // Bottom-left & Bottom-right
+            ctx.method_25294(x + cur, y + h - 1 - dy, x + cur + span, y + h - dy, argb);
+            ctx.method_25294(x + w - cur - span, y + h - 1 - dy, x + w - cur, y + h - dy, argb);
+        }
     }
 
     static int lerpColor(int a, int b, float t) {

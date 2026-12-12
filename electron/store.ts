@@ -35,7 +35,7 @@ export const JVM_PRESETS: Record<Exclude<FpsPreset, 'custom'>, string> = {
   balanced:
     '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=50 -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem',
   ultra:
-    '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=20 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=16M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -XX:+UseSIMDForMemoryOps',
+    '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=20 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=16M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1',
   zgc:
     '-XX:+UseZGC -XX:+ZGenerational -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:+PerfDisableSharedMem'
 };
@@ -331,6 +331,8 @@ export function loadConfig(): LauncherConfig {
   }
   if (cfg.settings.fpsPreset !== 'custom' && JVM_PRESETS[cfg.settings.fpsPreset]) {
     cfg.settings.jvmArgs = JVM_PRESETS[cfg.settings.fpsPreset];
+  } else if (typeof cfg.settings.jvmArgs === 'string' && cfg.settings.jvmArgs.includes('UseSIMDForMemoryOps')) {
+    cfg.settings.jvmArgs = cfg.settings.jvmArgs.replace(/-XX:[+-]UseSIMDForMemoryOps\b/g, '').replace(/\s+/g, ' ').trim();
   }
   if (!cfg.profiles.some((p) => p.id === cfg.activeProfileId)) {
     cfg.activeProfileId = cfg.profiles[0].id;

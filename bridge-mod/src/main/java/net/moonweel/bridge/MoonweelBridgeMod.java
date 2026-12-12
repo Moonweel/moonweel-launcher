@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Time & Weather Changer / Cubes Without Borders tweaks directly on Minecraft's render thread (~200 ms).
  */
 public final class MoonweelBridgeMod implements ClientModInitializer {
-    public static final String VERSION = "2.3.0";
+    public static final String VERSION = "2.4.0";
     private static volatile MoonweelBridgeMod INSTANCE = null;
 
     private Path configDir;
