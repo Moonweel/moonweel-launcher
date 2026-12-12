@@ -32,7 +32,7 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-2.2.2.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-2.3.0.jar';
 
 function supportsLiveBridge(mcVersion: string): boolean {
   const parts = mcVersion.split('.').map((x) => parseInt(x, 10) || 0);
@@ -508,7 +508,11 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
     if (fs.existsSync(soPath)) {
       backupOnce(soPath);
       const so = JSON.parse(fs.readFileSync(soPath, 'utf8').replace(/^\uFEFF/, ''));
+      const optimalChunkThreads = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)));
       so.performance = so.performance || {};
+      if (!so.performance.chunk_builder_threads || Number(so.performance.chunk_builder_threads) === 0) {
+        so.performance.chunk_builder_threads = optimalChunkThreads;
+      }
       so.performance.chunk_build_defer_mode = 'ALWAYS';
       so.performance.animate_only_visible_textures = true;
       so.performance.use_entity_culling = true;
@@ -525,6 +529,17 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
       so.quality.enable_vignette = false;
       so.quality.chunk_fade_in_duration = 0;
       fs.writeFileSync(soPath, JSON.stringify(so, null, 2) + '\n', 'utf8');
+    }
+  } catch {}
+  try {
+    // Ensure Dynamic FPS never throttles hovered windowed gameplay
+    const dfPath = path.join(cfgDir, 'dynamic_fps.json');
+    if (fs.existsSync(dfPath)) {
+      const df = JSON.parse(fs.readFileSync(dfPath, 'utf8').replace(/^\uFEFF/, '') || '{}');
+      df.states = df.states || {};
+      df.states.hovered = { ...(df.states.hovered || {}), frame_rate_target: 0 };
+      df.states.minimized = { ...(df.states.minimized || {}), frame_rate_target: 15 };
+      fs.writeFileSync(dfPath, JSON.stringify(df, null, 2) + '\n', 'utf8');
     }
   } catch {}
   try {
@@ -593,14 +608,14 @@ export function applyUltraFpsOptions(instanceDir: string): { ok: boolean; update
     menuBackgroundBlurriness: '0',
     renderDistance: '8',
     simulationDistance: '5',
-    entityDistanceScaling: '0.65',
+    entityDistanceScaling: '0.5',
     enableVsync: 'false',
     maxFps: '260',
-    particles: '1',
+    particles: '2',
     ao: 'false',
     renderClouds: '"false"',
     biomeBlendRadius: '0',
-    mipmapLevels: '2',
+    mipmapLevels: '0',
     entityShadows: 'false',
     bobView: 'false',
     prioritizeChunkUpdates: '0',
@@ -1421,12 +1436,12 @@ export async function launchProfile(
     migrateLegacyThreadTweak(instanceDir, (l) => pushLog(cb, profileId, l));
     if (cfg.settings.fpsPreset === 'ultra') {
       try {
-        const boostMarker = path.join(instanceDir, 'config', '.mw-fps-boost-v2');
+        const boostMarker = path.join(instanceDir, 'config', '.mw-fps-boost-v305');
         if (!fs.existsSync(boostMarker)) {
           applyUltraFpsModConfigs(instanceDir);
           fs.mkdirSync(path.join(instanceDir, 'config'), { recursive: true });
           fs.writeFileSync(boostMarker, new Date().toISOString() + '\n', 'utf8');
-          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru (Sodium/ImmediatelyFast/Culling v2) uygulandı.');
+          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru v3.0.5 (Sodium paralel chunk / DynamicFPS / ImmediatelyFast / Culling) uygulandı.');
         }
       } catch {}
     }
@@ -1529,8 +1544,8 @@ export async function launchProfile(
         .replace(/-XX:SurvivorRatio=\S+/g, '')
         .trim();
     }
-    // Keep initial -Xms modest (1536 MB) so Windows opens the Minecraft window faster while retaining full -Xmx ceiling
-    const preallocXms = Math.min(1536, memMb);
+    // Pre-allocate up to 3 GB so heap pages are warm immediately without mid-PvP page-fault stutters
+    const preallocXms = Math.min(3072, memMb);
     const jvmArgs: string[] = [
       `-Xms${preallocXms}M`,
       `-Xmx${memMb}M`,
@@ -1589,10 +1604,13 @@ export async function launchProfile(
 
     if (cfg.settings.highPriority && child.pid) {
       try {
-        os.setPriority(child.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL);
-        pushLog(cb, profileId, '[Moonweel] Yüksek işlemci önceliği etkinleştirildi (daha akıcı FPS).');
+        os.setPriority(child.pid, os.constants.priority.PRIORITY_HIGH);
+        pushLog(cb, profileId, '[Moonweel] Maksimum işlemci önceliği (HIGH · Turbo P-Core) etkinleştirildi.');
       } catch {
-        // Non-fatal if OS rejects priority raise
+        try {
+          os.setPriority(child.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL);
+          pushLog(cb, profileId, '[Moonweel] Yüksek işlemci önceliği etkinleştirildi.');
+        } catch {}
       }
     }
     // Lower Electron main process priority while Minecraft runs so launcher never competes for P-cores

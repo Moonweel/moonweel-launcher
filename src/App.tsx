@@ -51,7 +51,7 @@ const DEMO_PREVIEW_ITEMS: ContentItem[] = [
 
 export default function App() {
   const [config, setConfig] = useState<LauncherConfig | null>(null);
-  const [appVersion, setAppVersion] = useState('3.0.4');
+  const [appVersion, setAppVersion] = useState('3.0.5');
   const [showSplash, setShowSplash] = useState(true);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const lastLaunchConnectRef = useRef(false);
@@ -780,7 +780,7 @@ export default function App() {
           </div>
         )}
 
-        {!showSplash && config.settings.winterTheme !== false && <WinterSnowBackdrop />}
+        {!showSplash && running.length === 0 && config.settings.winterTheme !== false && <WinterSnowBackdrop />}
 
         <main className="relative z-10 flex-1 min-h-0 min-w-0 overflow-hidden">
           <div key={page} className="mw-page-enter">

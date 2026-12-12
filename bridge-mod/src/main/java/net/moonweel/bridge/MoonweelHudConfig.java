@@ -14,10 +14,11 @@ import java.util.Map;
  * stay crisp across Windowed and Exclusive F11 Fullscreen resolutions.
  */
 public final class MoonweelHudConfig {
-    public static final int STYLE_GLASS = 0;
-    public static final int STYLE_MINIMAL = 1;
-    public static final int STYLE_SAPPHIRE = 2;
-    public static final int STYLE_DARK = 3;
+    public static final int STYLE_PNG = 0;      // Transparent floating PNG-style (default v3.0.5)
+    public static final int STYLE_GLASS = 1;    // Subtle dark glass pill
+    public static final int STYLE_SAPPHIRE = 2; // Sapphire edge card
+    public static final int STYLE_DARK = 3;     // Solid obsidian pill
+    public static final int CURRENT_HUD_VERSION = 2;
 
     public static final class WidgetSlot {
         public final String id;
@@ -48,6 +49,7 @@ public final class MoonweelHudConfig {
     private static volatile Path configPath;
     private static volatile long lastSavedMtime = -1L;
     private static final Map<String, WidgetSlot> widgets = new LinkedHashMap<>();
+    public static volatile int hudVersion = CURRENT_HUD_VERSION;
 
     // PvP & Utility Toggles
     public static volatile boolean toggleSprint = true;
@@ -100,24 +102,29 @@ public final class MoonweelHudConfig {
 
     public static void initDefaults() {
         widgets.clear();
-        widgets.put("fps", new WidgetSlot("fps", "FPS & Ping", true, 0.012f, 0.018f, 1.0f, STYLE_GLASS));
-        widgets.put("cps", new WidgetSlot("cps", "CPS Sayacı", true, 0.012f, 0.068f, 1.0f, STYLE_GLASS));
-        widgets.put("sprint", new WidgetSlot("sprint", "Toggle Sprint", true, 0.012f, 0.118f, 0.95f, STYLE_GLASS));
-        widgets.put("coords", new WidgetSlot("coords", "Koordinat", false, 0.012f, 0.168f, 0.95f, STYLE_GLASS));
-        widgets.put("keystrokes", new WidgetSlot("keystrokes", "Keystrokes", false, 0.012f, 0.235f, 1.0f, STYLE_GLASS));
-        widgets.put("pvp", new WidgetSlot("pvp", "Totem & Pearl", true, 0.500f, 0.805f, 1.0f, STYLE_GLASS));
-        widgets.put("armor", new WidgetSlot("armor", "Zırh HUD", true, 0.925f, 0.640f, 1.0f, STYLE_GLASS));
-        widgets.put("potions", new WidgetSlot("potions", "İksir Süreleri", true, 0.012f, 0.480f, 0.95f, STYLE_GLASS));
+        hudVersion = CURRENT_HUD_VERSION;
+        widgets.put("fps", new WidgetSlot("fps", "FPS & Ping", true, 0.010f, 0.014f, 0.92f, STYLE_PNG));
+        widgets.put("cps", new WidgetSlot("cps", "CPS Sayacı", true, 0.010f, 0.052f, 0.92f, STYLE_PNG));
+        widgets.put("sprint", new WidgetSlot("sprint", "Toggle Sprint", true, 0.010f, 0.090f, 0.88f, STYLE_PNG));
+        widgets.put("coords", new WidgetSlot("coords", "Koordinat", false, 0.010f, 0.128f, 0.88f, STYLE_PNG));
+        widgets.put("keystrokes", new WidgetSlot("keystrokes", "Keystrokes", false, 0.010f, 0.174f, 0.90f, STYLE_PNG));
+        widgets.put("pvp", new WidgetSlot("pvp", "Totem & Pearl", true, 0.500f, 0.828f, 0.90f, STYLE_PNG));
+        widgets.put("armor", new WidgetSlot("armor", "Zırh HUD", true, 0.942f, 0.650f, 0.90f, STYLE_PNG));
+        widgets.put("potions", new WidgetSlot("potions", "İksir Süreleri", true, 0.010f, 0.430f, 0.88f, STYLE_PNG));
     }
 
     public static void resetLayout() {
         boolean sprintEn = toggleSprint;
         boolean fbEn = fullbright;
         boolean zmEn = zoomEnabled;
+        int mk = menuKeyCode, zk = zoomKeyCode, hk = hudEditorKeyCode;
         initDefaults();
         toggleSprint = sprintEn;
         fullbright = fbEn;
         zoomEnabled = zmEn;
+        menuKeyCode = mk;
+        zoomKeyCode = zk;
+        hudEditorKeyCode = hk;
         save();
     }
 
@@ -131,10 +138,10 @@ public final class MoonweelHudConfig {
 
     public static String styleName(int style) {
         return switch (Math.floorMod(style, 4)) {
-            case STYLE_MINIMAL -> "Minimal";
+            case STYLE_GLASS -> "Cam";
             case STYLE_SAPPHIRE -> "Safir";
             case STYLE_DARK -> "Koyu";
-            default -> "Cam";
+            default -> "Şeffaf PNG";
         };
     }
 
@@ -177,6 +184,9 @@ public final class MoonweelHudConfig {
             if (root.get("clientTime") instanceof String s && !s.isBlank()) clientTime = s;
             if (root.get("clientWeather") instanceof String s && !s.isBlank()) clientWeather = s;
 
+            int fileVer = asInt(root.get("hudVersion"), 1);
+            boolean migrateToV2 = fileVer < CURRENT_HUD_VERSION;
+
             Object wObj = root.get("widgets");
             if (wObj instanceof Map<?, ?> wMap) {
                 for (Map.Entry<String, WidgetSlot> entry : widgets.entrySet()) {
@@ -184,12 +194,21 @@ public final class MoonweelHudConfig {
                     if (rawSlot instanceof Map<?, ?> m) {
                         WidgetSlot slot = entry.getValue();
                         slot.enabled = asBool(m.get("enabled"), slot.enabled);
-                        slot.relX = clamp(asFloat(m.get("relX"), slot.relX), 0.0f, 0.98f);
-                        slot.relY = clamp(asFloat(m.get("relY"), slot.relY), 0.0f, 0.98f);
-                        slot.scale = clamp(asFloat(m.get("scale"), slot.scale), 0.60f, 1.75f);
-                        slot.style = Math.floorMod(asInt(m.get("style"), slot.style), 4);
+                        if (migrateToV2) {
+                            // One-time upgrade from legacy v1 boxy HUD to sleek compact transparent PNG style
+                            slot.style = STYLE_PNG;
+                        } else {
+                            slot.relX = clamp(asFloat(m.get("relX"), slot.relX), 0.0f, 0.98f);
+                            slot.relY = clamp(asFloat(m.get("relY"), slot.relY), 0.0f, 0.98f);
+                            slot.scale = clamp(asFloat(m.get("scale"), slot.scale), 0.55f, 1.65f);
+                            slot.style = Math.floorMod(asInt(m.get("style"), slot.style), 4);
+                        }
                     }
                 }
+            }
+            hudVersion = CURRENT_HUD_VERSION;
+            if (migrateToV2) {
+                save();
             }
         } catch (Throwable ignored) {}
     }
@@ -201,6 +220,7 @@ public final class MoonweelHudConfig {
             Files.createDirectories(p.getParent());
             StringBuilder sb = new StringBuilder(1024);
             sb.append("{\n");
+            sb.append("  \"hudVersion\": ").append(CURRENT_HUD_VERSION).append(",\n");
             sb.append("  \"toggleSprint\": ").append(toggleSprint).append(",\n");
             sb.append("  \"fullbright\": ").append(fullbright).append(",\n");
             sb.append("  \"zoomEnabled\": ").append(zoomEnabled).append(",\n");

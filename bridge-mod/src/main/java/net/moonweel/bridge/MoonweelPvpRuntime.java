@@ -71,12 +71,16 @@ public final class MoonweelPvpRuntime {
     private static int rmbHead = 0;
     private static int cachedLmbCps = 0;
     private static int cachedRmbCps = 0;
+    private static long lastCpsCountMs = 0L;
+    private static String cachedCpsVal = "0 | 0";
+    private static String cachedLmbLabel = "0 CPS";
+    private static String cachedRmbLabel = "0 CPS";
 
     // Smooth Keystrokes highlight levels (0..1)
     private static float ksW, ksA, ksS, ksD, ksL, ksR, ksSpace;
     private static long lastKsFrameNs = 0L;
 
-    // Throttled 10Hz PvP inventory counts & cached icon ItemStacks
+    // Throttled 10Hz PvP inventory counts & cached icon ItemStacks (zero per-frame alloc)
     private static boolean itemsResolved = false;
     private static class_1792 itemTotem, itemPearl, itemGapple, itemEgapple, itemCrystal, itemObsidian, itemXp;
     private static class_1799 stackTotem, stackPearl, stackGapple, stackCrystal, stackObsidian, stackXp;
@@ -84,11 +88,38 @@ public final class MoonweelPvpRuntime {
 
     private static long lastInvScanMs = 0L;
     private static int cntTotem, cntPearl, cntGapple, cntCrystal, cntObsidian, cntXp;
+    private static final class_1799[] pvpIconsBuf = new class_1799[6];
+    private static final int[] pvpCountsBuf = new int[6];
+    private static final String[] pvpCountStrBuf = new String[6];
+    private static int pvpBufLen = 0;
 
-    // Throttled 4Hz FPS/Ping text cache
+    // Throttled 6Hz Armor & Potions caches (zero per-frame alloc)
+    private static final class_1304[] ARMOR_SLOTS = new class_1304[] {
+        class_1304.field_6169, class_1304.field_6174, class_1304.field_6172, class_1304.field_6166
+    };
+    private static long lastArmorPotScanMs = 0L;
+    private static final class_1799[] armorBuf = new class_1799[4];
+    private static final String[] armorTxtBuf = new String[4];
+    private static final int[] armorColBuf = new int[4];
+    private static final float[] armorRatioBuf = new float[4];
+    private static int armorBufLen = 0;
+
+    private static final String[] potNameBuf = new String[6];
+    private static final String[] potTimeBuf = new String[6];
+    private static final int[] potColBuf = new int[6];
+    private static int potBufLen = 0;
+    private static int potMaxRowW = 60;
+
+    // Throttled 4Hz FPS/Ping & Coords text cache (zero per-frame String alloc)
     private static long lastStatSampleMs = 0L;
     private static int cachedFps = 0;
     private static int cachedPing = 0;
+    private static String cachedFpsStr = "0";
+    private static String cachedPingStr = "YEREL";
+    private static int cachedCoordX = Integer.MIN_VALUE, cachedCoordY = 0, cachedCoordZ = 0;
+    private static String cachedCoordDir = "G";
+    private static String cachedCoordStr = "0 64 0";
+    private static float activeNormScale = 1.0f;
 
     static boolean register(Path configDir) {
         if (registered) return true;
@@ -253,16 +284,22 @@ public final class MoonweelPvpRuntime {
             boolean lDown = inGame && GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
             boolean rDown = inGame && GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
 
+            boolean changed = false;
             if (lDown && !prevLmbDown) {
                 lmbClicks[lmbHead] = nowMs;
                 lmbHead = (lmbHead + 1) & 63;
+                changed = true;
             }
             if (rDown && !prevRmbDown) {
                 rmbClicks[rmbHead] = nowMs;
                 rmbHead = (rmbHead + 1) & 63;
+                changed = true;
             }
             prevLmbDown = lDown;
             prevRmbDown = rDown;
+
+            if (!changed && (nowMs - lastCpsCountMs) < 80L) return;
+            lastCpsCountMs = nowMs;
 
             int lc = 0;
             int rc = 0;
@@ -271,8 +308,13 @@ public final class MoonweelPvpRuntime {
                 if (lmbClicks[i] > cutoff) lc++;
                 if (rmbClicks[i] > cutoff) rc++;
             }
-            cachedLmbCps = lc;
-            cachedRmbCps = rc;
+            if (lc != cachedLmbCps || rc != cachedRmbCps) {
+                cachedLmbCps = lc;
+                cachedRmbCps = rc;
+                cachedCpsVal = lc + " | " + rc;
+                cachedLmbLabel = lc + " CPS";
+                cachedRmbLabel = rc + " CPS";
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -360,15 +402,96 @@ public final class MoonweelPvpRuntime {
         if (nowMs - lastStatSampleMs < 250L) return;
         lastStatSampleMs = nowMs;
         try {
-            cachedFps = mc.method_47599();
+            int f = mc.method_47599();
+            if (f != cachedFps) {
+                cachedFps = f;
+                cachedFpsStr = String.valueOf(f);
+            }
             int ping = 0;
             class_634 netHandler = mc.method_1562();
             if (netHandler != null && mc.field_1724 != null) {
                 class_640 entry = netHandler.method_2871(mc.field_1724.method_5667());
                 if (entry != null) ping = Math.max(0, entry.method_2959());
             }
-            cachedPing = ping;
+            if (ping != cachedPing) {
+                cachedPing = ping;
+                cachedPingStr = ping > 0 ? (ping + " ms") : "YEREL";
+            }
         } catch (Throwable ignored) {}
+    }
+
+    private static void refreshArmorAndPotions(class_310 mc, class_327 font, long nowMs, boolean editorMode) {
+        if (!editorMode && (nowMs - lastArmorPotScanMs) < 160L) return;
+        lastArmorPotScanMs = nowMs;
+        ensureItemsResolved();
+
+        // Armor cache
+        int aLen = 0;
+        if (mc.field_1724 != null) {
+            for (class_1304 es : ARMOR_SLOTS) {
+                class_1799 st = mc.field_1724.method_6118(es);
+                if (st != null && !st.method_7960() && aLen < 4) {
+                    int max = st.method_7936();
+                    int dmg = st.method_7919();
+                    int rem = max > 0 ? Math.max(0, max - dmg) : 0;
+                    float ratio = max > 0 ? Math.max(0f, Math.min(1f, (float) rem / (float) max)) : 1f;
+                    armorBuf[aLen] = st;
+                    armorRatioBuf[aLen] = ratio;
+                    armorColBuf[aLen] = ratio > 0.55f ? 0xFF34D399 : (ratio > 0.25f ? 0xFFFBBF24 : 0xFFFB7185);
+                    armorTxtBuf[aLen] = max > 0 ? String.valueOf(rem) : "100%";
+                    aLen++;
+                }
+            }
+        }
+        if (aLen == 0 && editorMode) {
+            class_1799[] prevs = new class_1799[] { previewHelm, previewChest, previewLegs, previewBoots };
+            for (class_1799 st : prevs) {
+                if (st != null && aLen < 4) {
+                    armorBuf[aLen] = st;
+                    armorRatioBuf[aLen] = 0.88f;
+                    armorColBuf[aLen] = 0xFF34D399;
+                    armorTxtBuf[aLen] = "407";
+                    aLen++;
+                }
+            }
+        }
+        armorBufLen = aLen;
+
+        // Potions cache
+        int pLen = 0;
+        int maxW = 58;
+        if (mc.field_1724 != null) {
+            try {
+                Collection<class_1293> effs = mc.field_1724.method_6026();
+                if (effs != null) {
+                    for (class_1293 eff : effs) {
+                        if (eff == null || pLen >= 6) break;
+                        class_1291 type = eff.method_5579() != null ? eff.method_5579().comp_349() : null;
+                        if (type == null) continue;
+                        String n = type.method_5560() != null ? type.method_5560().getString() : "Efekt";
+                        int amp = eff.method_5578();
+                        if (amp > 0 && amp <= 5) n = n + " " + roman(amp + 1);
+                        if (n.length() > 16) n = n.substring(0, 15) + ".";
+                        int ticks = eff.method_5584();
+                        String tm = (eff.method_5592() || ticks < 0 || ticks >= 720000) ? "∞" : formatTicks(ticks);
+                        potNameBuf[pLen] = n;
+                        potTimeBuf[pLen] = tm;
+                        potColBuf[pLen] = 0xFF000000 | (type.method_5556() & 0x00FFFFFF);
+                        int rowW = 10 + font.method_1727(n) + 8 + font.method_1727(tm) + 4;
+                        if (rowW > maxW) maxW = rowW;
+                        pLen++;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (pLen == 0 && editorMode) {
+            potNameBuf[0] = "Güç II"; potTimeBuf[0] = "1:24"; potColBuf[0] = 0xFFF43F5E;
+            potNameBuf[1] = "Hız II"; potTimeBuf[1] = "∞"; potColBuf[1] = 0xFF38BDF8;
+            pLen = 2;
+            maxW = 74;
+        }
+        potBufLen = pLen;
+        potMaxRowW = maxW;
     }
 
     private static void onHudRender(class_332 ctx, class_9779 tickCounter) {
@@ -378,7 +501,6 @@ public final class MoonweelPvpRuntime {
             long nowMs = System.currentTimeMillis();
             sampleMouseCps(mc, nowMs);
             if (mc.field_1690 != null && mc.field_1690.field_1842) return; // F1 hide HUD
-            // Avoid double-drawing while HUD Editor renders its own interactive overlay
             if (mc.field_1755 instanceof MoonweelHudEditorScreen) return;
 
             class_1041 win = mc.method_22683();
@@ -388,15 +510,27 @@ public final class MoonweelPvpRuntime {
         } catch (Throwable ignored) {}
     }
 
-    /** Renders all enabled HUD widgets (or preview versions in HUD Editor). */
+    /** Renders all enabled HUD widgets with GUI-scale normalization and zero per-frame allocations. */
     static void renderAllWidgets(class_332 ctx, class_310 mc, int sw, int sh, boolean editorMode, String hoverId, String dragId) {
         class_327 font = mc.field_1772;
         if (font == null) return;
         long nowMs = System.currentTimeMillis();
+
+        // Normalize HUD scale on high GUI scales (3/4) so widgets stay sleek & match Music HUD proportions
+        int scaleFactor = 2;
+        try {
+            class_1041 win = mc.method_22683();
+            if (win != null && sw > 0) {
+                scaleFactor = Math.max(1, Math.round((float) win.method_4480() / (float) sw));
+            }
+        } catch (Throwable ignored) {}
+        activeNormScale = Math.max(0.60f, Math.min(1.0f, 2.25f / (float) scaleFactor));
+
         sampleFpsAndPing(mc, nowMs);
         if (mc.field_1724 != null) {
             scanPvpInventory(mc.field_1724, nowMs);
         }
+        refreshArmorAndPotions(mc, font, nowMs, editorMode);
 
         drawFpsWidget(ctx, font, sw, sh, editorMode, hoverId, dragId);
         drawCpsWidget(ctx, font, sw, sh, editorMode, hoverId, dragId);
@@ -404,14 +538,14 @@ public final class MoonweelPvpRuntime {
         drawCoordsWidget(ctx, mc, font, sw, sh, editorMode, hoverId, dragId);
         drawKeystrokesWidget(ctx, mc, font, sw, sh, editorMode, hoverId, dragId);
         drawPvpCounterWidget(ctx, font, sw, sh, editorMode, hoverId, dragId);
-        drawArmorWidget(ctx, mc, font, sw, sh, editorMode, hoverId, dragId);
-        drawPotionsWidget(ctx, mc, font, sw, sh, editorMode, hoverId, dragId);
+        drawArmorWidget(ctx, font, sw, sh, editorMode, hoverId, dragId);
+        drawPotionsWidget(ctx, font, sw, sh, editorMode, hoverId, dragId);
     }
 
-    private static int[] beginWidget(class_332 ctx, MoonweelHudConfig.WidgetSlot slot, int baseW, int baseH, int sw, int sh, boolean centeredX, boolean editorMode, String hoverId, String dragId) {
-        float sc = slot.scale;
-        int scaledW = Math.max(12, Math.round(baseW * sc));
-        int scaledH = Math.max(10, Math.round(baseH * sc));
+    private static void beginWidget(class_332 ctx, MoonweelHudConfig.WidgetSlot slot, int baseW, int baseH, int sw, int sh, boolean centeredX, boolean editorMode, String hoverId, String dragId) {
+        float sc = slot.scale * activeNormScale;
+        int scaledW = Math.max(10, Math.round(baseW * sc));
+        int scaledH = Math.max(8, Math.round(baseH * sc));
         int x = Math.round(slot.relX * sw) - (centeredX ? scaledW / 2 : 0);
         int y = Math.round(slot.relY * sh);
         x = Math.max(2, Math.min(sw - scaledW - 2, x));
@@ -435,7 +569,6 @@ public final class MoonweelPvpRuntime {
         mats.pushMatrix();
         mats.translate(x, y);
         mats.scale(sc, sc);
-        return new int[] { x, y, scaledW, scaledH };
     }
 
     private static void endWidget(class_332 ctx) {
@@ -444,51 +577,51 @@ public final class MoonweelPvpRuntime {
 
     static void drawCardBg(class_332 ctx, int w, int h, int style) {
         int s = Math.floorMod(style, 4);
-        if (s == MoonweelHudConfig.STYLE_MINIMAL) return;
+        if (s == MoonweelHudConfig.STYLE_PNG) return; // Pure transparent PNG floating look (zero box, peak FPS!)
         if (s == MoonweelHudConfig.STYLE_DARK) {
-            fillRounded(ctx, 0, 0, w, h, R4, 0xD805080F);
-            drawRoundedBorder(ctx, 0, 0, w, h, R4, 0x38FFFFFF);
+            fillRounded(ctx, 0, 0, w, h, R4, 0xCC05080F);
+            drawRoundedBorder(ctx, 0, 0, w, h, R4, 0x30FFFFFF);
             return;
         }
         if (s == MoonweelHudConfig.STYLE_SAPPHIRE) {
-            fillRounded(ctx, 0, 0, w, h, R4, 0xC4091426);
+            fillRounded(ctx, 0, 0, w, h, R4, 0xA8091426);
             ctx.method_25294(0, 3, 2, h - 3, 0xFF38BDF8);
-            drawRoundedBorder(ctx, 0, 0, w, h, R4, 0x4838BDF8);
+            drawRoundedBorder(ctx, 0, 0, w, h, R4, 0x4238BDF8);
             return;
         }
-        // STYLE_GLASS (default Lunar/Feather dark glass)
-        fillRounded(ctx, 0, 0, w, h, R4, 0xA8090F1C);
-        ctx.method_25294(3, 1, w - 3, 2, 0x22FFFFFF);
-        drawRoundedBorder(ctx, 0, 0, w, h, R4, 0x347DD3FC);
+        // STYLE_GLASS (subtle translucent pill)
+        fillRounded(ctx, 0, 0, w, h, R4, 0x7A090F1C);
+        drawRoundedBorder(ctx, 0, 0, w, h, R4, 0x267DD3FC);
     }
 
     private static void drawFpsWidget(class_332 ctx, class_327 font, int sw, int sh, boolean ed, String hov, String drag) {
         MoonweelHudConfig.WidgetSlot slot = MoonweelHudConfig.get("fps");
         if (slot == null || !slot.enabled) return;
 
-        String fpsNum = String.valueOf(cachedFps);
-        String pingStr = cachedPing > 0 ? (cachedPing + " ms") : "YEREL";
-        int wFpsLbl = font.method_1727("FPS ");
-        int wFpsNum = font.method_1727(fpsNum);
+        int wFpsNum = font.method_1727(cachedFpsStr);
+        int wFpsLbl = font.method_1727(" FPS");
         int wSep = font.method_1727(" · ");
-        int wPing = font.method_1727(pingStr);
-        int baseW = 14 + wFpsLbl + wFpsNum + wSep + wPing + 8;
-        int baseH = 18;
+        int wPing = font.method_1727(cachedPingStr);
+        boolean png = (Math.floorMod(slot.style, 4) == MoonweelHudConfig.STYLE_PNG);
+        int padX = png ? 2 : 6;
+        int baseW = padX + 7 + wFpsNum + wFpsLbl + wSep + wPing + padX;
+        int baseH = png ? 12 : 16;
+        int ty = png ? 2 : 4;
 
         beginWidget(ctx, slot, baseW, baseH, sw, sh, false, ed, hov, drag);
         drawCardBg(ctx, baseW, baseH, slot.style);
 
         int dotCol = cachedPing == 0 ? 0xFF38BDF8 : (cachedPing < 60 ? 0xFF34D399 : (cachedPing < 120 ? 0xFFFBBF24 : 0xFFFB7185));
-        ctx.method_25294(6, 7, 10, 11, dotCol);
+        ctx.method_25294(padX, ty + 2, padX + 3, ty + 5, dotCol);
 
-        int tx = 14;
-        ctx.method_51433(font, "FPS ", tx, 5, 0xFF94A3B8, true);
-        tx += wFpsLbl;
-        ctx.method_51433(font, fpsNum, tx, 5, 0xFFFFFFFF, true);
+        int tx = padX + 6;
+        ctx.method_51433(font, cachedFpsStr, tx, ty, 0xFFFFFFFF, true);
         tx += wFpsNum;
-        ctx.method_51433(font, " · ", tx, 5, 0xFF475569, true);
+        ctx.method_51433(font, " FPS", tx, ty, 0xFF94A3B8, true);
+        tx += wFpsLbl;
+        ctx.method_51433(font, " · ", tx, ty, 0xFF64748B, true);
         tx += wSep;
-        ctx.method_51433(font, pingStr, tx, 5, dotCol, true);
+        ctx.method_51433(font, cachedPingStr, tx, ty, dotCol, true);
         endWidget(ctx);
     }
 
@@ -496,16 +629,18 @@ public final class MoonweelPvpRuntime {
         MoonweelHudConfig.WidgetSlot slot = MoonweelHudConfig.get("cps");
         if (slot == null || !slot.enabled) return;
 
-        String val = cachedLmbCps + " | " + cachedRmbCps;
         int wLbl = font.method_1727("CPS ");
-        int wVal = font.method_1727(val);
-        int baseW = 10 + wLbl + wVal + 8;
-        int baseH = 18;
+        int wVal = font.method_1727(cachedCpsVal);
+        boolean png = (Math.floorMod(slot.style, 4) == MoonweelHudConfig.STYLE_PNG);
+        int padX = png ? 2 : 6;
+        int baseW = padX + wLbl + wVal + padX;
+        int baseH = png ? 12 : 16;
+        int ty = png ? 2 : 4;
 
         beginWidget(ctx, slot, baseW, baseH, sw, sh, false, ed, hov, drag);
         drawCardBg(ctx, baseW, baseH, slot.style);
-        ctx.method_51433(font, "CPS ", 8, 5, 0xFF38BDF8, true);
-        ctx.method_51433(font, val, 8 + wLbl, 5, 0xFFF8FAFC, true);
+        ctx.method_51433(font, "CPS ", padX, ty, 0xFF38BDF8, true);
+        ctx.method_51433(font, cachedCpsVal, padX + wLbl, ty, 0xFFF8FAFC, true);
         endWidget(ctx);
     }
 
@@ -516,13 +651,16 @@ public final class MoonweelPvpRuntime {
 
         boolean active = sprintLatched && MoonweelHudConfig.toggleSprint;
         String label = active ? "Koşu: AÇIK" : "Koşu: KAPALI";
-        int baseW = font.method_1727(label) + 18;
-        int baseH = 17;
+        boolean png = (Math.floorMod(slot.style, 4) == MoonweelHudConfig.STYLE_PNG);
+        int padX = png ? 2 : 6;
+        int baseW = padX + 6 + font.method_1727(label) + padX;
+        int baseH = png ? 12 : 15;
+        int ty = png ? 2 : 4;
 
         beginWidget(ctx, slot, baseW, baseH, sw, sh, false, ed, hov, drag);
         drawCardBg(ctx, baseW, baseH, slot.style);
-        ctx.method_25294(6, 7, 9, 10, active ? 0xFF38BDF8 : 0xFF64748B);
-        ctx.method_51433(font, label, 13, 5, active ? 0xFFE0F2FE : 0xFF94A3B8, true);
+        ctx.method_25294(padX, ty + 1, padX + 2, ty + 8, active ? 0xFF38BDF8 : 0xFF64748B);
+        ctx.method_51433(font, label, padX + 5, ty, active ? 0xFFE0F2FE : 0xFF94A3B8, true);
         endWidget(ctx);
     }
 
@@ -530,30 +668,32 @@ public final class MoonweelPvpRuntime {
         MoonweelHudConfig.WidgetSlot slot = MoonweelHudConfig.get("coords");
         if (slot == null || !slot.enabled) return;
 
-        int x = 0, y = 64, z = 0;
-        String dir = "G";
         if (mc.field_1724 != null) {
-            x = (int) Math.floor(mc.field_1724.method_23317());
-            y = (int) Math.floor(mc.field_1724.method_23318());
-            z = (int) Math.floor(mc.field_1724.method_23321());
+            int x = (int) Math.floor(mc.field_1724.method_23317());
+            int y = (int) Math.floor(mc.field_1724.method_23318());
+            int z = (int) Math.floor(mc.field_1724.method_23321());
             float yaw = ((mc.field_1724.method_36454() % 360f) + 360f) % 360f;
-            if (yaw >= 315 || yaw < 45) dir = "G";
-            else if (yaw < 135) dir = "B";
-            else if (yaw < 225) dir = "K";
-            else dir = "D";
+            String dir = (yaw >= 315 || yaw < 45) ? "G" : (yaw < 135 ? "B" : (yaw < 225 ? "K" : "D"));
+            if (x != cachedCoordX || y != cachedCoordY || z != cachedCoordZ) {
+                cachedCoordX = x; cachedCoordY = y; cachedCoordZ = z;
+                cachedCoordStr = x + " " + y + " " + z;
+            }
+            cachedCoordDir = dir;
         }
-        String text = x + " " + y + " " + z;
         int wLbl = font.method_1727("XYZ ");
-        int wVal = font.method_1727(text);
-        int wDir = font.method_1727("  " + dir);
-        int baseW = 14 + wLbl + wVal + wDir;
-        int baseH = 18;
+        int wVal = font.method_1727(cachedCoordStr);
+        int wDir = font.method_1727(" " + cachedCoordDir);
+        boolean png = (Math.floorMod(slot.style, 4) == MoonweelHudConfig.STYLE_PNG);
+        int padX = png ? 2 : 6;
+        int baseW = padX + wLbl + wVal + wDir + padX;
+        int baseH = png ? 12 : 16;
+        int ty = png ? 2 : 4;
 
         beginWidget(ctx, slot, baseW, baseH, sw, sh, false, ed, hov, drag);
         drawCardBg(ctx, baseW, baseH, slot.style);
-        ctx.method_51433(font, "XYZ ", 7, 5, 0xFF38BDF8, true);
-        ctx.method_51433(font, text, 7 + wLbl, 5, 0xFFF8FAFC, true);
-        ctx.method_51433(font, "  " + dir, 7 + wLbl + wVal, 5, 0xFF7DD3FC, true);
+        ctx.method_51433(font, "XYZ ", padX, ty, 0xFF38BDF8, true);
+        ctx.method_51433(font, cachedCoordStr, padX + wLbl, ty, 0xFFF8FAFC, true);
+        ctx.method_51433(font, " " + cachedCoordDir, padX + wLbl + wVal, ty, 0xFF7DD3FC, true);
         endWidget(ctx);
     }
 
@@ -581,50 +721,68 @@ public final class MoonweelPvpRuntime {
         ksR += ((prevRmbDown ? 1f : 0f) - ksR) * rate;
         ksSpace += ((spP ? 1f : 0f) - ksSpace) * rate;
 
-        int key = 22;
+        // Ultra-compact ghost-PNG keycaps (52x56 vs legacy 70x78)
+        int key = 16;
         int gap = 2;
-        int baseW = key * 3 + gap * 2; // 70
-        int baseH = key * 2 + gap + 20 + gap + 12; // 78
+        int baseW = key * 3 + gap * 2; // 52
+        int baseH = key * 2 + gap + 15 + gap + 9; // 60
+        boolean png = (Math.floorMod(slot.style, 4) == MoonweelHudConfig.STYLE_PNG);
 
         beginWidget(ctx, slot, baseW, baseH, sw, sh, false, ed, hov, drag);
-        drawKeyCap(ctx, font, key + gap, 0, key, key, "W", null, ksW);
-        drawKeyCap(ctx, font, 0, key + gap, key, key, "A", null, ksA);
-        drawKeyCap(ctx, font, key + gap, key + gap, key, key, "S", null, ksS);
-        drawKeyCap(ctx, font, (key + gap) * 2, key + gap, key, key, "D", null, ksD);
+        drawKeyCap(ctx, font, key + gap, 0, key, key, "W", null, ksW, png);
+        drawKeyCap(ctx, font, 0, key + gap, key, key, "A", null, ksA, png);
+        drawKeyCap(ctx, font, key + gap, key + gap, key, key, "S", null, ksS, png);
+        drawKeyCap(ctx, font, (key + gap) * 2, key + gap, key, key, "D", null, ksD, png);
 
         int mbY = (key + gap) * 2;
         int mbW = (baseW - gap) / 2;
-        drawKeyCap(ctx, font, 0, mbY, mbW, 20, "LMB", cachedLmbCps + " CPS", ksL);
-        drawKeyCap(ctx, font, mbW + gap, mbY, baseW - mbW - gap, 20, "RMB", cachedRmbCps + " CPS", ksR);
+        drawKeyCap(ctx, font, 0, mbY, mbW, 15, "LMB", cachedLmbLabel, ksL, png);
+        drawKeyCap(ctx, font, mbW + gap, mbY, baseW - mbW - gap, 15, "RMB", cachedRmbLabel, ksR, png);
 
-        int spY = mbY + 20 + gap;
-        drawKeyCap(ctx, font, 0, spY, baseW, 12, "", null, ksSpace);
-        int barCol = ksSpace > 0.35f ? 0xFF081222 : 0xFFCBD5E1;
-        ctx.method_25294(baseW / 2 - 14, spY + 5, baseW / 2 + 14, spY + 7, barCol);
+        int spY = mbY + 15 + gap;
+        drawKeyCap(ctx, font, 0, spY, baseW, 9, "", null, ksSpace, png);
+        int barCol = ksSpace > 0.35f ? 0xFF06101E : 0xFFE2E8F0;
+        ctx.method_25294(baseW / 2 - 11, spY + 4, baseW / 2 + 11, spY + 5, barCol);
         endWidget(ctx);
     }
 
-    private static void drawKeyCap(class_332 ctx, class_327 font, int x, int y, int w, int h, String label, String sub, float pressed) {
-        int bg = lerpColor(0xA609101E, 0xEE38BDF8, pressed);
-        int border = lerpColor(0x367DD3FC, 0xFFE0F2FE, pressed);
-        int fg = pressed > 0.45f ? 0xFF040B16 : 0xFFF8FAFC;
-        fillRounded(ctx, x, y, w, h, R4, bg);
-        drawRoundedBorder(ctx, x, y, w, h, R4, border);
+    private static void drawKeyCap(class_332 ctx, class_327 font, int x, int y, int w, int h, String label, String sub, float pressed, boolean png) {
+        int idleBg = png ? 0x26060C18 : 0x8C09101E;
+        int idleBorder = png ? 0x36FFFFFF : 0x387DD3FC;
+        int bg = lerpColor(idleBg, 0xCC38BDF8, pressed);
+        int border = lerpColor(idleBorder, 0xFFE0F2FE, pressed);
+        int fg = pressed > 0.45f ? 0xFF040B16 : 0xFFFFFFFF;
+        // Fast 5-quad ghost wireframe cap (3x fewer draw calls than rounded slices)
+        ctx.method_25294(x + 1, y + 1, x + w - 1, y + h - 1, bg);
+        ctx.method_25294(x + 1, y, x + w - 1, y + 1, border);
+        ctx.method_25294(x + 1, y + h - 1, x + w - 1, y + h, border);
+        ctx.method_25294(x, y + 1, x + 1, y + h - 1, border);
+        ctx.method_25294(x + w - 1, y + 1, x + w, y + h - 1, border);
 
         if (label != null && !label.isEmpty()) {
             if (sub != null) {
-                int lw = font.method_1727(label);
-                ctx.method_51433(font, label, x + (w - lw) / 2, y + 3, fg, pressed <= 0.45f);
                 Matrix3x2fStack mats = ctx.method_51448();
                 mats.pushMatrix();
+                int lw = font.method_1727(label);
+                mats.translate(x + (w - lw * 0.72f) / 2f, y + 2.0f);
+                mats.scale(0.72f, 0.72f);
+                ctx.method_51433(font, label, 0, 0, fg, pressed <= 0.45f);
+                mats.popMatrix();
+
+                mats.pushMatrix();
                 int swTxt = font.method_1727(sub);
-                mats.translate(x + (w - swTxt * 0.62f) / 2f, y + 12.2f);
-                mats.scale(0.62f, 0.62f);
-                ctx.method_51433(font, sub, 0, 0, pressed > 0.45f ? 0xFF0C2138 : 0xFF94A3B8, false);
+                mats.translate(x + (w - swTxt * 0.54f) / 2f, y + 9.2f);
+                mats.scale(0.54f, 0.54f);
+                ctx.method_51433(font, sub, 0, 0, pressed > 0.45f ? 0xFF0C2138 : 0xFFCBD5E1, false);
                 mats.popMatrix();
             } else {
+                Matrix3x2fStack mats = ctx.method_51448();
+                mats.pushMatrix();
                 int lw = font.method_1727(label);
-                ctx.method_51433(font, label, x + (w - lw) / 2, y + (h - 8) / 2, fg, pressed <= 0.45f);
+                mats.translate(x + (w - lw * 0.85f) / 2f, y + (h - 7.0f) / 2f);
+                mats.scale(0.85f, 0.85f);
+                ctx.method_51433(font, label, 0, 0, fg, pressed <= 0.45f);
+                mats.popMatrix();
             }
         }
     }
@@ -634,180 +792,113 @@ public final class MoonweelPvpRuntime {
         if (slot == null || !slot.enabled) return;
         ensureItemsResolved();
 
-        // Build compact list of active PvP consumables (always show preview icons in HUD Editor)
-        List<class_1799> icons = new ArrayList<>(6);
-        List<Integer> counts = new ArrayList<>(6);
-        addPvpEntry(icons, counts, stackTotem, ed ? Math.max(cntTotem, 4) : cntTotem, true);
-        addPvpEntry(icons, counts, stackPearl, ed ? Math.max(cntPearl, 16) : cntPearl, true);
-        addPvpEntry(icons, counts, stackGapple, ed ? Math.max(cntGapple, 32) : cntGapple, false);
-        addPvpEntry(icons, counts, stackCrystal, ed ? Math.max(cntCrystal, 64) : cntCrystal, false);
-        addPvpEntry(icons, counts, stackObsidian, ed ? Math.max(cntObsidian, 64) : cntObsidian, false);
-        addPvpEntry(icons, counts, stackXp, ed ? Math.max(cntXp, 64) : cntXp, false);
+        pvpBufLen = 0;
+        addPvpEntryBuf(stackTotem, ed ? Math.max(cntTotem, 4) : cntTotem, true);
+        addPvpEntryBuf(stackPearl, ed ? Math.max(cntPearl, 16) : cntPearl, true);
+        addPvpEntryBuf(stackGapple, ed ? Math.max(cntGapple, 32) : cntGapple, false);
+        addPvpEntryBuf(stackCrystal, ed ? Math.max(cntCrystal, 64) : cntCrystal, false);
+        addPvpEntryBuf(stackObsidian, ed ? Math.max(cntObsidian, 64) : cntObsidian, false);
+        addPvpEntryBuf(stackXp, ed ? Math.max(cntXp, 64) : cntXp, false);
 
-        if (icons.isEmpty()) return;
-        int cellW = 24;
-        int baseW = icons.size() * cellW + 8;
-        int baseH = 26;
+        if (pvpBufLen == 0) return;
+        boolean png = (Math.floorMod(slot.style, 4) == MoonweelHudConfig.STYLE_PNG);
+        int cellW = png ? 20 : 22;
+        int padX = png ? 2 : 5;
+        int baseW = pvpBufLen * cellW + padX * 2;
+        int baseH = png ? 22 : 24;
 
         beginWidget(ctx, slot, baseW, baseH, sw, sh, true, ed, hov, drag);
         drawCardBg(ctx, baseW, baseH, slot.style);
 
-        for (int i = 0; i < icons.size(); i++) {
-            int cx = 4 + i * cellW;
-            class_1799 st = icons.get(i);
-            int cnt = counts.get(i);
+        for (int i = 0; i < pvpBufLen; i++) {
+            int cx = padX + i * cellW;
+            class_1799 st = pvpIconsBuf[i];
+            int cnt = pvpCountsBuf[i];
             if (st != null) {
-                ctx.method_51427(st, cx + 4, 3);
+                ctx.method_51427(st, cx + 2, 1);
             }
-            String num = String.valueOf(cnt);
+            String num = pvpCountStrBuf[i];
             int numCol = cnt == 0 ? 0xFFFB7185 : (i == 0 && cnt <= 1 ? 0xFFFBBF24 : 0xFFFFFFFF);
             Matrix3x2fStack mats = ctx.method_51448();
             mats.pushMatrix();
             int nw = font.method_1727(num);
-            mats.translate(cx + 12 - nw * 0.72f / 2f, 18.2f);
-            mats.scale(0.72f, 0.72f);
+            mats.translate(cx + 10 - nw * 0.68f / 2f, 15.2f);
+            mats.scale(0.68f, 0.68f);
             ctx.method_51433(font, num, 0, 0, numCol, true);
             mats.popMatrix();
         }
         endWidget(ctx);
     }
 
-    private static void addPvpEntry(List<class_1799> icons, List<Integer> counts, class_1799 stack, int count, boolean alwaysIfAny) {
-        if (stack == null) return;
-        if (count > 0 || (alwaysIfAny && counts.size() < 2)) {
-            icons.add(stack);
-            counts.add(count);
+    private static void addPvpEntryBuf(class_1799 stack, int count, boolean alwaysIfAny) {
+        if (stack == null || pvpBufLen >= 6) return;
+        if (count > 0 || (alwaysIfAny && pvpBufLen < 2)) {
+            pvpIconsBuf[pvpBufLen] = stack;
+            if (pvpCountsBuf[pvpBufLen] != count || pvpCountStrBuf[pvpBufLen] == null) {
+                pvpCountsBuf[pvpBufLen] = count;
+                pvpCountStrBuf[pvpBufLen] = String.valueOf(count);
+            }
+            pvpBufLen++;
         }
     }
 
-    private static void drawArmorWidget(class_332 ctx, class_310 mc, class_327 font, int sw, int sh, boolean ed, String hov, String drag) {
+    private static void drawArmorWidget(class_332 ctx, class_327 font, int sw, int sh, boolean ed, String hov, String drag) {
         MoonweelHudConfig.WidgetSlot slot = MoonweelHudConfig.get("armor");
-        if (slot == null || !slot.enabled) return;
-        ensureItemsResolved();
+        if (slot == null || !slot.enabled || armorBufLen == 0) return;
 
-        class_1304[] slots = new class_1304[] {
-            class_1304.field_6169, // HEAD
-            class_1304.field_6174, // CHEST
-            class_1304.field_6172, // LEGS
-            class_1304.field_6166  // FEET
-        };
-        List<class_1799> list = new ArrayList<>(4);
-        if (mc.field_1724 != null) {
-            for (class_1304 es : slots) {
-                class_1799 st = mc.field_1724.method_6118(es);
-                if (st != null && !st.method_7960()) {
-                    list.add(st);
-                }
-            }
-        }
-        if (list.isEmpty()) {
-            if (!ed) return;
-            if (previewHelm != null) list.add(previewHelm);
-            if (previewChest != null) list.add(previewChest);
-            if (previewLegs != null) list.add(previewLegs);
-            if (previewBoots != null) list.add(previewBoots);
-        }
-        if (list.isEmpty()) return;
-
-        int rowH = 18;
-        int baseW = 58;
-        int baseH = list.size() * rowH + 6;
+        boolean png = (Math.floorMod(slot.style, 4) == MoonweelHudConfig.STYLE_PNG);
+        int rowH = 16;
+        int baseW = png ? 48 : 54;
+        int baseH = armorBufLen * rowH + (png ? 2 : 6);
+        int oy = png ? 1 : 3;
 
         beginWidget(ctx, slot, baseW, baseH, sw, sh, false, ed, hov, drag);
         drawCardBg(ctx, baseW, baseH, slot.style);
 
-        for (int i = 0; i < list.size(); i++) {
-            class_1799 st = list.get(i);
-            int ry = 3 + i * rowH;
-            ctx.method_51427(st, 3, ry);
+        for (int i = 0; i < armorBufLen; i++) {
+            int ry = oy + i * rowH;
+            ctx.method_51427(armorBuf[i], 1, ry);
 
-            int max = st.method_7936();
-            int dmg = st.method_7919();
-            int rem = max > 0 ? Math.max(0, max - dmg) : 0;
-            float ratio = max > 0 ? Math.max(0f, Math.min(1f, (float) rem / (float) max)) : 1f;
-            int col = ratio > 0.55f ? 0xFF34D399 : (ratio > 0.25f ? 0xFFFBBF24 : 0xFFFB7185);
-            String txt = max > 0 ? String.valueOf(rem) : "100%";
-
+            int col = armorColBuf[i];
             Matrix3x2fStack mats = ctx.method_51448();
             mats.pushMatrix();
-            mats.translate(22, ry + 2.5f);
-            mats.scale(0.76f, 0.76f);
-            ctx.method_51433(font, txt, 0, 0, col, true);
+            mats.translate(19, ry + 2.2f);
+            mats.scale(0.72f, 0.72f);
+            ctx.method_51433(font, armorTxtBuf[i], 0, 0, col, true);
             mats.popMatrix();
 
             // Crisp micro durability bar
-            int barX = 22;
-            int barY = ry + 11;
-            int barW = 31;
-            ctx.method_25294(barX, barY, barX + barW, barY + 2, 0x44FFFFFF);
-            int fill = Math.max(1, Math.round(barW * ratio));
+            int barX = 19;
+            int barY = ry + 10;
+            int barW = 26;
+            ctx.method_25294(barX, barY, barX + barW, barY + 2, 0x45000000);
+            int fill = Math.max(1, Math.round(barW * armorRatioBuf[i]));
             ctx.method_25294(barX, barY, barX + fill, barY + 2, col);
         }
         endWidget(ctx);
     }
 
-    private static void drawPotionsWidget(class_332 ctx, class_310 mc, class_327 font, int sw, int sh, boolean ed, String hov, String drag) {
+    private static void drawPotionsWidget(class_332 ctx, class_327 font, int sw, int sh, boolean ed, String hov, String drag) {
         MoonweelHudConfig.WidgetSlot slot = MoonweelHudConfig.get("potions");
-        if (slot == null || !slot.enabled) return;
+        if (slot == null || !slot.enabled || potBufLen == 0) return;
 
-        List<String> names = new ArrayList<>(6);
-        List<String> times = new ArrayList<>(6);
-        List<Integer> colors = new ArrayList<>(6);
+        boolean png = (Math.floorMod(slot.style, 4) == MoonweelHudConfig.STYLE_PNG);
+        int rowH = 12;
+        int baseW = potMaxRowW + (png ? 2 : 8);
+        int baseH = potBufLen * rowH + (png ? 2 : 6);
+        int oy = png ? 1 : 3;
+        int ox = png ? 2 : 5;
 
-        if (mc.field_1724 != null) {
-            try {
-                Collection<class_1293> effs = mc.field_1724.method_6026();
-                if (effs != null) {
-                    for (class_1293 eff : effs) {
-                        if (eff == null) continue;
-                        class_1291 type = eff.method_5579() != null ? eff.method_5579().comp_349() : null;
-                        if (type == null) continue;
-                        String n = type.method_5560() != null ? type.method_5560().getString() : "Efekt";
-                        int amp = eff.method_5578();
-                        if (amp > 0 && amp <= 5) {
-                            n = n + " " + roman(amp + 1);
-                        }
-                        if (n.length() > 16) n = n.substring(0, 15) + ".";
-                        String tm = eff.method_5592() ? "∞" : formatTicks(eff.method_5584());
-                        int col = 0xFF000000 | (type.method_5556() & 0x00FFFFFF);
-                        names.add(n);
-                        times.add(tm);
-                        colors.add(col);
-                        if (names.size() >= 6) break;
-                    }
-                }
-            } catch (Throwable ignored) {}
-        }
+        beginWidget(ctx, slot, baseW, baseH, sw, sh, false, ed, hov, drag);
+        drawCardBg(ctx, baseW, baseH, slot.style);
 
-        if (names.isEmpty()) {
-            if (!ed) return;
-            names.add("Guc II");
-            times.add("1:24");
-            colors.add(0xFFF43F5E);
-            names.add("Hiz II");
-            times.add("1:12");
-            colors.add(0xFF38BDF8);
-        }
-
-        int maxW = 68;
-        for (int i = 0; i < names.size(); i++) {
-            int rowW = 14 + font.method_1727(names.get(i)) + 10 + font.method_1727(times.get(i)) + 6;
-            if (rowW > maxW) maxW = rowW;
-        }
-        int rowH = 14;
-        int baseH = names.size() * rowH + 6;
-
-        beginWidget(ctx, slot, maxW, baseH, sw, sh, false, ed, hov, drag);
-        drawCardBg(ctx, maxW, baseH, slot.style);
-
-        for (int i = 0; i < names.size(); i++) {
-            int ry = 3 + i * rowH;
-            int col = colors.get(i);
-            ctx.method_25294(5, ry + 2, 7, ry + 11, col);
-            ctx.method_51433(font, names.get(i), 11, ry + 3, 0xFFF1F5F9, true);
-            String tm = times.get(i);
+        for (int i = 0; i < potBufLen; i++) {
+            int ry = oy + i * rowH;
+            ctx.method_25294(ox, ry + 1, ox + 2, ry + 9, potColBuf[i]);
+            ctx.method_51433(font, potNameBuf[i], ox + 5, ry + 2, 0xFFF8FAFC, true);
+            String tm = potTimeBuf[i];
             int tw = font.method_1727(tm);
-            ctx.method_51433(font, tm, maxW - tw - 6, ry + 3, 0xFF94A3B8, true);
+            ctx.method_51433(font, tm, baseW - tw - ox, ry + 2, 0xFF94A3B8, true);
         }
         endWidget(ctx);
     }
