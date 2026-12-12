@@ -6,6 +6,20 @@
       "ascent": 7,
       "height": 9,
       "chars": ["\uE701"]
+    },
+    {
+      "type": "bitmap",
+      "file": "moonweel-bridge:font/karaoke_orb.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": ["\uE702"]
+    },
+    {
+      "type": "bitmap",
+      "file": "moonweel-bridge:font/karaoke_ring.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": ["\uE703"]
     }
   ]
 }

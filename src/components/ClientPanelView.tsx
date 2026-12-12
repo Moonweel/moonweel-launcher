@@ -164,7 +164,7 @@ const FPS_PRESETS: {
   badge: string;
   specs: string;
   desc: string;
-  image: string;
+  bars: number;
 }[] = [
   {
     id: 'turbo-fps',
@@ -172,7 +172,7 @@ const FPS_PRESETS: {
     badge: '1000+ FPS',
     specs: '6 Chunk · 0 Gölge · Sınırsız',
     desc: 'Minimum efekt, en düşük gecikme ve maksimum PvP kare hızı.',
-    image: './cards/fps-turbo.jpg'
+    bars: 5
   },
   {
     id: 'ultra-fps',
@@ -180,7 +180,7 @@ const FPS_PRESETS: {
     badge: 'ÖNERİLEN',
     specs: '10 Chunk · Net Görüş',
     desc: 'Yüksek FPS ile net görüş ve özel gökyüzü uyumu.',
-    image: './cards/fps-pvp.jpg'
+    bars: 4
   },
   {
     id: 'balanced',
@@ -188,7 +188,7 @@ const FPS_PRESETS: {
     badge: 'STANDART',
     specs: '14 Chunk · Dengeli',
     desc: 'SMP keşif ve günlük oynanış için dengeli kalite.',
-    image: './cards/fps-balanced.jpg'
+    bars: 3
   },
   {
     id: 'sky-visual',
@@ -196,7 +196,7 @@ const FPS_PRESETS: {
     badge: 'HD',
     specs: '16 Chunk · Tam Efekt',
     desc: 'HD gökyüzü, yıldızlar ve atmosfer efektleri ön planda.',
-    image: './cards/fps-visual.jpg'
+    bars: 2
   }
 ];
 
@@ -563,14 +563,16 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
           {/* ===================== TAB 2: PVP HUD & TUŞ ATAMALARI ===================== */}
           {tab === 'pvp' && (
             <>
-              {/* Photographic PvP Loadout Studio Hero Banner */}
-              <div className="relative overflow-hidden rounded-2xl border border-sky-400/25 bg-[#081020] min-h-[126px] flex items-center justify-between gap-4 p-5">
-                <img
-                  src="./cards/pvp-hud.jpg"
-                  alt=""
-                  className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55"
+              {/* Clean Native PvP Loadout Studio Hero Banner (zero AI artwork) */}
+              <div className="relative overflow-hidden rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0b162b] via-[#081122] to-[#060c18] min-h-[124px] flex items-center justify-between gap-4 p-5">
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-25"
+                  style={{
+                    backgroundImage:
+                      'radial-gradient(circle at 82% 50%, rgba(56,189,248,0.34), transparent 55%), linear-gradient(rgba(148,163,184,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.08) 1px, transparent 1px)',
+                    backgroundSize: '100% 100%, 24px 24px, 24px 24px'
+                  }}
                 />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#060c18] via-[#060c18]/85 to-[#060c18]/30" />
                 <div className="relative z-10 max-w-[540px] space-y-1.5">
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/18 border border-sky-400/40 text-[10px] font-black uppercase tracking-wider text-sky-200">
                     <Sparkles className="w-3 h-3" />
@@ -764,28 +766,47 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
                             : 'border-white/[0.08] hover:border-sky-400/45 hover:-translate-y-0.5'
                         }`}
                       >
-                        <div className="relative h-[108px] w-full overflow-hidden bg-[#050a14]">
-                          <img
-                            src={p.image}
-                            alt={p.title}
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
+                        <div
+                          className={`relative h-[104px] w-full overflow-hidden flex items-center justify-center ${
+                            active
+                              ? 'bg-gradient-to-br from-[#0c274d] via-[#091b38] to-[#061124]'
+                              : 'bg-gradient-to-br from-[#0d172b] via-[#091121] to-[#060c18]'
+                          }`}
+                        >
                           <div
-                            className={`absolute inset-0 transition-opacity ${
-                              active
-                                ? 'bg-gradient-to-t from-[#061832] via-sky-500/20 to-sky-400/15'
-                                : 'bg-gradient-to-t from-[#081020] via-black/25 to-black/30'
-                            }`}
+                            className="pointer-events-none absolute inset-0 opacity-20"
+                            style={{
+                              backgroundImage:
+                                'linear-gradient(rgba(148,163,184,0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.14) 1px, transparent 1px)',
+                              backgroundSize: '18px 18px'
+                            }}
                           />
-                          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-white/15 text-[9.5px] font-black tracking-wider text-sky-200">
+                          <FpsPresetArtwork presetId={p.id} active={active} />
+                          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/55 border border-white/15 text-[9.5px] font-black tracking-wider text-sky-200">
                             {p.badge}
                           </div>
                           {active && (
-                            <div className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-sky-400 text-[#03101f] text-[10px] font-black inline-flex items-center gap-1 shadow-[0_0_18px_rgba(56,189,248,0.9)]">
+                            <div className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-sky-400 text-[#03101f] text-[10px] font-black inline-flex items-center gap-1 shadow-[0_0_16px_rgba(56,189,248,0.85)]">
                               <Check className="w-3 h-3 stroke-[3]" />
                               AKTİF
                             </div>
                           )}
+                          {/* Live 5-bar FPS gauge bottom-right */}
+                          <div className="absolute bottom-2.5 right-3 flex items-end gap-1">
+                            {[0, 1, 2, 3, 4].map((bi) => (
+                              <span
+                                key={bi}
+                                className={`w-1 rounded-sm transition-colors ${
+                                  bi < p.bars
+                                    ? active
+                                      ? 'bg-sky-300 shadow-[0_0_8px_rgba(56,189,248,0.9)]'
+                                      : 'bg-sky-400/65'
+                                    : 'bg-white/10'
+                                }`}
+                                style={{ height: `${6 + bi * 3}px` }}
+                              />
+                            ))}
+                          </div>
                           {busy && (
                             <div className="absolute inset-0 bg-black/55 backdrop-blur-xs flex items-center justify-center gap-2 text-[12px] font-bold text-white">
                               <Loader2 className="w-4 h-4 animate-spin text-sky-300" />
@@ -1049,8 +1070,8 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
 
                 <div className="p-5 rounded-2xl bg-[#0a1120] border border-white/[0.08] space-y-4">
                   <ToggleCard
-                    label="3D Şarkı Sözleri (Kelime Kelime)"
-                    desc="Oyunda karakterinin yanında veya gökyüzünde senkronize sözler"
+                    label="Karaoke Şarkı Sözleri (Zıplayan Top)"
+                    desc="Seçtiğin gökyüzünün renginde kelimelerin üstünde zıplayan top"
                     checked={settings.musicLyricsEnabled !== false}
                     onClick={() => onUpdateSettings({ musicLyricsEnabled: settings.musicLyricsEnabled === false })}
                   />
@@ -1134,6 +1155,55 @@ export const ClientPanelView: React.FC<ClientPanelViewProps> = ({
         </div>
       </div>
     </div>
+  );
+};
+
+const FpsPresetArtwork: React.FC<{
+  presetId: 'turbo-fps' | 'ultra-fps' | 'balanced' | 'sky-visual';
+  active: boolean;
+}> = ({ presetId, active }) => {
+  const stroke = active ? '#38bdf8' : '#7dd3fc';
+  const dim = active ? 'rgba(56,189,248,0.28)' : 'rgba(148,163,184,0.18)';
+  if (presetId === 'turbo-fps') {
+    return (
+      <svg viewBox="0 0 120 72" className="w-[104px] h-[64px] drop-shadow-[0_0_16px_rgba(56,189,248,0.45)]">
+        <path d="M22 56 A38 38 0 1 1 98 56" fill="none" stroke={dim} strokeWidth="6" strokeLinecap="round" />
+        <path d="M22 56 A38 38 0 1 1 95 45" fill="none" stroke={stroke} strokeWidth="6" strokeLinecap="round" />
+        <polygon points="62,22 49,44 59,44 55,60 72,37 61,37" fill={active ? '#e0f2fe' : '#38bdf8'} />
+      </svg>
+    );
+  }
+  if (presetId === 'ultra-fps') {
+    return (
+      <svg viewBox="0 0 120 72" className="w-[104px] h-[64px] drop-shadow-[0_0_14px_rgba(56,189,248,0.35)]">
+        <circle cx="60" cy="36" r="22" fill="none" stroke={dim} strokeWidth="2.5" />
+        <circle cx="60" cy="36" r="12" fill="none" stroke={stroke} strokeWidth="2.5" />
+        <line x1="60" y1="8" x2="60" y2="22" stroke={stroke} strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="60" y1="50" x2="60" y2="64" stroke={stroke} strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="32" y1="36" x2="46" y2="36" stroke={stroke} strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="74" y1="36" x2="88" y2="36" stroke={stroke} strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx="60" cy="36" r="3.2" fill="#ffffff" />
+      </svg>
+    );
+  }
+  if (presetId === 'balanced') {
+    return (
+      <svg viewBox="0 0 120 72" className="w-[104px] h-[64px] drop-shadow-[0_0_12px_rgba(56,189,248,0.3)]">
+        <path d="M18 50 Q38 22 60 38 T102 28" fill="none" stroke={stroke} strokeWidth="3.2" strokeLinecap="round" />
+        <path d="M18 58 Q42 36 64 48 T102 42" fill="none" stroke={dim} strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx="60" cy="38" r="4.5" fill={active ? '#e0f2fe' : '#38bdf8'} />
+        <circle cx="88" cy="33" r="3" fill={stroke} />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 120 72" className="w-[104px] h-[64px] drop-shadow-[0_0_14px_rgba(56,189,248,0.35)]">
+      <ellipse cx="60" cy="38" rx="34" ry="11" fill="none" stroke={dim} strokeWidth="2.5" transform="rotate(-14 60 38)" />
+      <circle cx="60" cy="36" r="14" fill="none" stroke={stroke} strokeWidth="3" />
+      <circle cx="88" cy="20" r="2.6" fill="#e0f2fe" />
+      <circle cx="32" cy="24" r="2" fill={stroke} />
+      <circle cx="94" cy="48" r="1.8" fill={stroke} />
+    </svg>
   );
 };
 

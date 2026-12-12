@@ -725,9 +725,14 @@ async function syncNativeSkyBridgeForDir(instanceDir: string, forceCatalog = fal
     // Download & resize compact 192x96 PNG thumbnails in the background for crisp zero-lag GPU rendering inside F9
     for (const s of catalog) {
       const dst = path.join(thumbsDir, `${s.id}.png`);
+      const marker = path.join(thumbsDir, `${s.id}.url`);
       const cacheKey = `${dst}::${s.thumbUrl}`;
       if (downloadedSkyThumbCache.has(cacheKey) && fs.existsSync(dst)) continue;
-      if (fs.existsSync(dst) && !forceCatalog) {
+      let prevUrl = '';
+      try {
+        if (fs.existsSync(marker)) prevUrl = fs.readFileSync(marker, 'utf8').trim();
+      } catch {}
+      if (fs.existsSync(dst) && prevUrl === s.thumbUrl && !forceCatalog) {
         downloadedSkyThumbCache.add(cacheKey);
         continue;
       }
@@ -741,6 +746,7 @@ async function syncNativeSkyBridgeForDir(instanceDir: string, forceCatalog = fal
         const img = nativeImage.createFromBuffer(buf);
         const pngOut = !img.isEmpty() ? img.resize({ width: 192, height: 96, quality: 'good' }).toPNG() : buf;
         writeFileAtomicSafe(dst, pngOut);
+        writeFileAtomicSafe(marker, s.thumbUrl);
         downloadedSkyThumbCache.add(cacheKey);
       } catch {}
     }

@@ -89,34 +89,6 @@ public final class MoonweelClientBridge {
     private static class_2960 brandLogoTexId = null;
     private static class_1043 brandLogoTexObj = null;
 
-    private static final Map<String, class_2960> bundledTexIds = new LinkedHashMap<>();
-    private static final Map<String, class_1043> bundledTexObjs = new LinkedHashMap<>();
-    private static final java.util.Set<String> bundledTexTried = new java.util.HashSet<>();
-
-    public static class_2960 getOrLoadBundledCard(class_310 mc, String cardName) {
-        if (mc == null || cardName == null || cardName.isEmpty()) return null;
-        class_2960 cached = bundledTexIds.get(cardName);
-        if (cached != null) return cached;
-        if (!bundledTexTried.add(cardName)) return null;
-        String resPath = "/assets/moonweel-bridge/cards/" + cardName + ".png";
-        try (var is = MoonweelClientBridge.class.getResourceAsStream(resPath)) {
-            if (is == null) return null;
-            byte[] bytes = is.readAllBytes();
-            if (bytes.length < 32) return null;
-            class_1060 tm = mc.method_1531();
-            if (tm == null) return null;
-            class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
-            class_2960 id = class_2960.method_60655("moonweel", "card_" + cardName);
-            class_1043 tex = new class_1043(() -> "moonweel_card_" + cardName, img);
-            tm.method_4616(id, tex);
-            bundledTexObjs.put(cardName, tex);
-            bundledTexIds.put(cardName, id);
-            return id;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
     public static SkyItem getActiveSkyItem() {
         String fn = activeSkyFilename;
         if (fn == null || fn.isEmpty()) return null;
@@ -124,6 +96,48 @@ public final class MoonweelClientBridge {
             if (fn.equalsIgnoreCase(s.filename)) return s;
         }
         return null;
+    }
+
+    /**
+     * Returns a vivid RGB accent color synced to the currently active custom HD sky,
+     * or -1 when Vanilla sky is active (so callers can fall back to track/default accent).
+     */
+    public static int getActiveSkyAccentRgb() {
+        SkyItem active = getActiveSkyItem();
+        if (active != null) {
+            int c = skyIdAccentOverride(active.id, active.accentRgb);
+            if (c >= 0) return c & 0x00FFFFFF;
+        }
+        String fn = activeSkyFilename;
+        if (fn != null && !fn.isEmpty()) {
+            String low = fn.toLowerCase(Locale.ROOT);
+            if (low.contains("blood-moon") || low.contains("crimson") || low.contains("red")) return 0xFF2E43;
+            if (low.contains("tiktok-galaxy") || low.contains("amethyst") || low.contains("purple")) return 0xC084FC;
+            if (low.contains("golden-heavens")) return 0xFBBF24;
+            if (low.contains("sakura-sunset")) return 0xFB923C;
+            if (low.contains("pastel-cyber") || low.contains("emerald")) return 0x10F2B2;
+            if (low.contains("frost-aurora")) return 0x7DD3FC;
+            if (low.contains("void-fps")) return 0x60A5FA;
+            if (low.contains("celestial-rings") || low.contains("sapphire-aurora") || low.contains("winter-newyear")) return 0x38BDF8;
+        }
+        return -1;
+    }
+
+    private static int skyIdAccentOverride(String id, int rawAccent) {
+        if (id == null) return rawAccent;
+        return switch (id.toLowerCase(Locale.ROOT)) {
+            case "blood-moon" -> 0xFF2E43;       // Vivid Crimson Red (Kızıl Süpernova)
+            case "tiktok-galaxy" -> 0xC084FC;    // Vivid Amethyst Purple (Ametist Yarık)
+            case "golden-heavens" -> 0xFBBF24;   // Radiant Sunrise Gold (Şafak Bulutları)
+            case "sakura-sunset" -> 0xFB923C;    // Warm Sunset Coral-Orange (Altın Tutulma)
+            case "pastel-cyber" -> 0x10F2B2;     // Vivid Emerald Mint (Zümrüt Rift)
+            case "frost-aurora" -> 0x7DD3FC;     // Crystal Ice Blue (Buzul Kışı)
+            case "winter-newyear" -> 0x38BDF8;   // Winter Aurora Cyan (Yılbaşı Gecesi)
+            case "celestial-rings" -> 0x38BDF8;  // Electric Saturn Sapphire (Satürn Bulutsusu)
+            case "sapphire-aurora" -> 0x38BDF8;  // Moonweel Nova Sapphire (Moonweel Nova)
+            case "void-fps" -> 0x60A5FA;         // Deep Space Nova Blue (Saf Siyah Nova)
+            default -> rawAccent & 0x00FFFFFF;
+        };
     }
 
     public static class_2960 getOrLoadBrandLogo(class_310 mc) {

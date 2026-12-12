@@ -7,7 +7,10 @@ import net.minecraft.class_1011; // NativeImage
 import net.minecraft.class_1041; // Window
 import net.minecraft.class_1043; // NativeImageBackedTexture
 import net.minecraft.class_1060; // TextureManager
+import net.minecraft.class_11719; // StyleSpriteSource
 import net.minecraft.class_243;  // Vec3d
+import net.minecraft.class_2561; // Text
+import net.minecraft.class_2583; // Style
 import net.minecraft.class_2960; // Identifier
 import net.minecraft.class_310;  // MinecraftClient
 import net.minecraft.class_327;  // TextRenderer
@@ -47,6 +50,151 @@ final class MoonweelNativeOverlay {
     private static final int[] INSET_6 = buildInsets(6);
     private static final Quaternionf TMP_ROT = new Quaternionf();
     private static final Matrix4f TMP_MAT = new Matrix4f();
+
+    // Anti-aliased pure-white 64x64 bitmap orb & impact ring glyphs (tinted live to active HD Sky color!)
+    private static final class_2561 KARAOKE_ORB_TEXT = buildKaraokeGlyph("\uE702", "\u25CF");
+    private static final class_2561 KARAOKE_RING_TEXT = buildKaraokeGlyph("\uE703", "\u25CB");
+
+    private static class_2561 buildKaraokeGlyph(String glyph, String fallback) {
+        try {
+            class_2960 fontId = class_2960.method_60655("moonweel-bridge", "badge");
+            class_11719 source = new class_11719.class_11721(fontId);
+            // Leave Style color unset so draw(..., argb, ...) tints the pure-white orb PNG to any sky color
+            class_2583 style = class_2583.field_24360.method_10982(Boolean.FALSE).method_27704(source);
+            return class_2561.method_43470(glyph).method_10862(style);
+        } catch (Throwable ignored) {
+            return class_2561.method_43470(fallback);
+        }
+    }
+
+    private static final class BounceState {
+        final float[] wordCx = new float[8];
+        int activeIdx;
+        float ballX;
+        float ballY;
+        float squashX = 1.0f;
+        float squashY = 1.0f;
+        float impactAgeMs;
+        boolean hasTrail;
+        float trailX;
+        float trailY;
+    }
+
+    private static final BounceState BOUNCE_WORLD = new BounceState();
+    private static final BounceState BOUNCE_HUD = new BounceState();
+
+    private static int resolveLyricsAccentRgb(MediaSnapshot snap) {
+        int skyRgb = MoonweelClientBridge.getActiveSkyAccentRgb();
+        if (skyRgb >= 0) {
+            return brightenIfDark(skyRgb);
+        }
+        return brightenIfDark(snap.accentRgb);
+    }
+
+    private static void computeBounceState(
+            int wordCount, int[] wordWidths, int totalW, int spaceW,
+            WordChunkCursor cursor, long syncPos, boolean playing, float restY, BounceState out) {
+        int n = Math.min(wordCount, out.wordCx.length);
+        float cxRun = -totalW * 0.5f;
+        for (int i = 0; i < n; i++) {
+            float ww = wordWidths[i];
+            out.wordCx[i] = cxRun + ww * 0.5f;
+            cxRun += ww + spaceW;
+        }
+        int activeIdx = Math.max(0, Math.min(n - 1, cursor.revealedCount - 1));
+        out.activeIdx = activeIdx;
+        long t0 = cursor.revealAtMs[activeIdx];
+        float ageMs = playing ? Math.max(0f, (float) (syncPos - t0)) : 320f;
+        out.impactAgeMs = ageMs;
+        out.squashX = 1.0f;
+        out.squashY = 1.0f;
+        out.hasTrail = false;
+
+        if (n <= 0) {
+            out.ballX = 0f;
+            out.ballY = restY;
+            return;
+        }
+
+        if (activeIdx == 0 && playing && ageMs < 115f) {
+            float k = ageMs / 115f;
+            float inv = 1.0f - k;
+            out.ballX = out.wordCx[0];
+            out.ballY = restY - inv * inv * 7.8f;
+            float sq = (float) Math.sin(Math.PI * k) * 0.14f;
+            out.squashX = 1.0f + sq;
+            out.squashY = 1.0f - sq * 0.8f;
+            return;
+        }
+
+        if (playing && activeIdx + 1 < n) {
+            long t1 = cursor.revealAtMs[activeIdx + 1];
+            long segDur = Math.max(85L, t1 - t0);
+            float p = Math.max(0f, Math.min(1f, (float) (syncPos - t0) / (float) segDur));
+            if (p <= 0.24f) {
+                float q = p / 0.24f;
+                float sq = (float) Math.sin(Math.PI * q);
+                out.ballX = out.wordCx[activeIdx];
+                out.ballY = restY + 0.55f * sq;
+                out.squashX = 1.0f + 0.20f * sq;
+                out.squashY = 1.0f - 0.16f * sq;
+            } else {
+                float u = (p - 0.24f) / 0.76f;
+                float su = u * u * (3.0f - 2.0f * u);
+                float x0 = out.wordCx[activeIdx];
+                float x1 = out.wordCx[activeIdx + 1];
+                float arcH = Math.min(14.5f, Math.max(6.8f, Math.abs(x1 - x0) * 0.28f));
+                float air = (float) Math.sin(Math.PI * u);
+                out.ballX = x0 + (x1 - x0) * su;
+                out.ballY = restY - arcH * air;
+                out.squashX = 1.0f - 0.08f * air;
+                out.squashY = 1.0f + 0.12f * air;
+
+                if (u > 0.08f && u < 0.94f) {
+                    float up = Math.max(0f, u - 0.15f);
+                    float sup = up * up * (3.0f - 2.0f * up);
+                    out.hasTrail = true;
+                    out.trailX = x0 + (x1 - x0) * sup;
+                    out.trailY = restY - arcH * (float) Math.sin(Math.PI * up);
+                }
+            }
+            return;
+        }
+
+        // Last word of chunk or paused: elastic landing squash then subtle rhythmic hover
+        out.ballX = out.wordCx[activeIdx];
+        if (playing && ageMs < 155f) {
+            float q = ageMs / 155f;
+            float sq = (float) Math.sin(Math.PI * q);
+            out.ballY = restY + 0.55f * sq;
+            out.squashX = 1.0f + 0.20f * sq;
+            out.squashY = 1.0f - 0.16f * sq;
+        } else {
+            float bob = playing ? 1.85f * Math.abs((float) Math.sin((ageMs - 155f) * 0.0052f)) : 0f;
+            out.ballY = restY - bob;
+        }
+    }
+
+    private static void draw3dOrb(
+            class_327 font, class_4597 consumers, class_327.class_6415 layer,
+            Matrix4f baseMat, class_2561 glyph,
+            float cx, float cy, float z, float scaleX, float scaleY, int argb) {
+        if (((argb >>> 24) & 0xFF) < 6) return;
+        TMP_MAT.set(baseMat).translate(cx, cy, z).scale(scaleX, scaleY, 1.0f);
+        font.method_27522(glyph, -4.0f, -4.0f, argb, false, TMP_MAT, consumers, layer, 0, FULL_BRIGHT);
+    }
+
+    private static void draw2dOrb(
+            class_332 ctx, class_327 font, class_2561 glyph,
+            float cx, float cy, float scaleX, float scaleY, int argb) {
+        if (((argb >>> 24) & 0xFF) < 6) return;
+        Matrix3x2fStack mat = ctx.method_51448();
+        mat.pushMatrix();
+        mat.translate(cx, cy);
+        mat.scale(scaleX, scaleY);
+        ctx.method_51439(font, glyph, -4, -4, argb, false);
+        mat.popMatrix();
+    }
 
     private static volatile Path mediaFile;
     private static volatile Path artFile;
@@ -581,12 +729,20 @@ final class MoonweelNativeOverlay {
             int[] wordW = plan.wordWidths[ci];
             int totalW = plan.totalWidths[ci];
             int spaceW = plan.spaceW;
+            int wordCount = Math.min(words.length, BOUNCE_WORLD.wordCx.length);
 
-            int accent = brightenIfDark(snap.accentRgb);
-            int newestTint = mixRgb(0xFFFFFF, accent, 0.36f);
-            int extFarRgb = scaleRgb(accent, 0.36f);
-            int extNearRgb = scaleRgb(accent, 0.72f);
+            // Sync lyrics & bouncing karaoke ball directly to the active HD Sky color (red sky -> red lyrics & orbs!)
+            int accent = resolveLyricsAccentRgb(snap);
+            int activeFrontRgb = mixRgb(accent, 0xFFFFFF, 0.22f);
+            int sungFrontRgb = mixRgb(accent, 0xFFFFFF, 0.44f);
+            int upcomingFrontRgb = mixRgb(0xE2E8F0, accent, 0.18f);
+            int extFarRgb = scaleRgb(accent, 0.46f);
+            int extNearRgb = accent;
             class_327.class_6415 layer = class_327.class_6415.field_33993; // NORMAL (true 3D world depth test)
+
+            float restY = -10.8f;
+            computeBounceState(wordCount, wordW, totalW, spaceW, CURSOR_WORLD, syncPos, snap.playing, restY, BOUNCE_WORLD);
+            int activeIdx = BOUNCE_WORLD.activeIdx;
 
             matrices.method_22903();
             try {
@@ -595,28 +751,34 @@ final class MoonweelNativeOverlay {
                 matrices.method_22907(TMP_ROT);
                 matrices.method_22905(baseScale, -baseScale, baseScale);
 
-                float cursorX = -totalW * 0.5f;
-                int lastRev = CURSOR_WORLD.revealedCount - 1;
-                for (int wi = 0; wi < CURSOR_WORLD.revealedCount; wi++) {
+                Matrix4f baseMat = matrices.method_23760().method_23761();
+
+                // 1) Render every word in the active phrase cleanly (active word pops & glows vividly in active sky color!)
+                for (int wi = 0; wi < wordCount; wi++) {
                     String word = words[wi];
                     float ww = wordW[wi];
-                    float ageMs = snap.playing ? Math.max(0f, (float) (syncPos - CURSOR_WORLD.revealAtMs[wi])) : 300f;
-                    float t = Math.min(1.0f, ageMs / 140.0f);
-                    float inv = 1.0f - t;
-                    float ease = 1.0f - inv * inv * inv;
-                    float tm1 = t - 1.0f;
-                    float pop = 0.76f + 0.24f * (1.0f + 2.45f * tm1 * tm1 * tm1 + 1.45f * tm1 * tm1);
-                    float liftY = (1.0f - ease) * 3.8f;
-                    float wAlpha = masterAlpha * Math.max(0.16f, ease);
-                    boolean isNewest = snap.playing && wi == lastRev;
+                    float cx = BOUNCE_WORLD.wordCx[wi];
+                    boolean isActive = (wi == activeIdx);
+                    boolean isSung = (wi < activeIdx);
 
-                    int darkBack = withAlpha(0x060A14, Math.round(wAlpha * 0.68f * 255f));
-                    int extFar = withAlpha(extFarRgb, Math.round(wAlpha * 0.64f * 255f));
-                    int extNear = withAlpha(extNearRgb, Math.round(wAlpha * (isNewest ? 0.92f : 0.80f) * 255f));
-                    int frontCol = withAlpha(isNewest ? newestTint : 0xFFFFFF, Math.round(wAlpha * 255f));
+                    float pop = 1.0f;
+                    float liftY = 0.0f;
+                    if (isActive && snap.playing) {
+                        float age = BOUNCE_WORLD.impactAgeMs;
+                        float t = Math.min(1.0f, age / 150.0f);
+                        float inv = 1.0f - t;
+                        pop = 1.0f + 0.14f * inv * inv * (float) Math.sin(Math.PI * Math.min(1.0f, age / 130.0f));
+                        liftY = -1.15f * inv * inv;
+                    }
 
-                    float cx = cursorX + ww * 0.5f;
-                    float zPop = isNewest ? 0.36f * ease : 0.0f;
+                    float wAlpha = masterAlpha * (isActive ? 1.0f : (isSung ? 0.94f : 0.62f));
+                    int frontRgb = isActive ? activeFrontRgb : (isSung ? sungFrontRgb : upcomingFrontRgb);
+                    int darkBack = withAlpha(0x050812, Math.round(wAlpha * (isActive ? 0.82f : 0.64f) * 255f));
+                    int extFar = withAlpha(extFarRgb, Math.round(wAlpha * (isActive ? 0.82f : (isSung ? 0.62f : 0.24f)) * 255f));
+                    int extNear = withAlpha(extNearRgb, Math.round(wAlpha * (isActive ? 0.98f : (isSung ? 0.78f : 0.34f)) * 255f));
+                    int frontCol = withAlpha(frontRgb, Math.round(wAlpha * 255f));
+
+                    float zPop = isActive ? 0.42f : (isSung ? 0.10f : -0.10f);
                     matrices.method_22903();
                     matrices.method_46416(cx, liftY, zPop);
                     matrices.method_22905(pop, pop, pop);
@@ -624,7 +786,6 @@ final class MoonweelNativeOverlay {
                     float wx = -ww * 0.5f;
                     float wy = -4.5f;
 
-                    // 4 crisp depth layers (down from 7) for identical chunky 3D look with ~43% fewer glyph draw calls
                     TMP_MAT.set(wm).translate(0.45f, 0.90f, -1.95f);
                     font.method_27521(word, wx, wy, darkBack, false, TMP_MAT, consumers, layer, 0, FULL_BRIGHT);
 
@@ -638,8 +799,42 @@ final class MoonweelNativeOverlay {
                     font.method_27521(word, wx, wy, frontCol, false, TMP_MAT, consumers, layer, 0, FULL_BRIGHT);
 
                     matrices.method_22909();
-                    cursorX += ww + spaceW;
                 }
+
+                // 2) Target rhythm orbs perched above every word ("toplar")
+                for (int wi = 0; wi < wordCount; wi++) {
+                    float ox = BOUNCE_WORLD.wordCx[wi];
+                    if (wi < activeIdx) {
+                        draw3dOrb(font, consumers, layer, baseMat, KARAOKE_ORB_TEXT, ox, restY, 0.16f, 0.54f, 0.54f, withAlpha(accent, Math.round(masterAlpha * 0.88f * 255f)));
+                        draw3dOrb(font, consumers, layer, baseMat, KARAOKE_ORB_TEXT, ox - 0.35f, restY - 0.35f, 0.22f, 0.22f, 0.22f, withAlpha(0xFFFFFF, Math.round(masterAlpha * 0.72f * 255f)));
+                    } else if (wi > activeIdx) {
+                        draw3dOrb(font, consumers, layer, baseMat, KARAOKE_RING_TEXT, ox, restY, 0.12f, 0.56f, 0.56f, withAlpha(accent, Math.round(masterAlpha * 0.55f * 255f)));
+                        draw3dOrb(font, consumers, layer, baseMat, KARAOKE_ORB_TEXT, ox, restY, 0.16f, 0.28f, 0.28f, withAlpha(0xFFFFFF, Math.round(masterAlpha * 0.34f * 255f)));
+                    } else if (snap.playing && BOUNCE_WORLD.impactAgeMs < 290f) {
+                        // Expanding luminous impact ring when the ball lands on the sung word!
+                        float rt = BOUNCE_WORLD.impactAgeMs / 290f;
+                        float rScale = 0.85f + 1.35f * rt;
+                        float rAlpha = (1.0f - rt) * (1.0f - rt) * 0.92f * masterAlpha;
+                        draw3dOrb(font, consumers, layer, baseMat, KARAOKE_RING_TEXT, ox, restY, 0.26f, rScale, rScale, withAlpha(accent, Math.round(rAlpha * 255f)));
+                    }
+                }
+
+                // 3) Smooth parabolic flight trail + Hero Glowing Bouncing Karaoke Ball ("top")
+                if (BOUNCE_WORLD.hasTrail) {
+                    draw3dOrb(font, consumers, layer, baseMat, KARAOKE_ORB_TEXT,
+                            BOUNCE_WORLD.trailX, BOUNCE_WORLD.trailY, 0.32f, 0.56f, 0.56f,
+                            withAlpha(accent, Math.round(masterAlpha * 0.34f * 255f)));
+                }
+                float bx = BOUNCE_WORLD.ballX;
+                float by = BOUNCE_WORLD.ballY;
+                float sx = BOUNCE_WORLD.squashX;
+                float sy = BOUNCE_WORLD.squashY;
+                // Outer sky-colored bloom aura
+                draw3dOrb(font, consumers, layer, baseMat, KARAOKE_ORB_TEXT, bx, by, 0.36f, 1.62f * sx, 1.62f * sy, withAlpha(accent, Math.round(masterAlpha * 0.42f * 255f)));
+                // Main vibrant glossy karaoke orb
+                draw3dOrb(font, consumers, layer, baseMat, KARAOKE_ORB_TEXT, bx, by, 0.44f, 1.02f * sx, 1.02f * sy, withAlpha(accent, Math.round(masterAlpha * 255f)));
+                // Crisp specular highlight core
+                draw3dOrb(font, consumers, layer, baseMat, KARAOKE_ORB_TEXT, bx - 0.85f, by - 0.85f, 0.52f, 0.40f, 0.40f, withAlpha(0xFFFFFF, Math.round(masterAlpha * 0.94f * 255f)));
             } finally {
                 matrices.method_22909();
             }
@@ -778,11 +973,75 @@ final class MoonweelNativeOverlay {
                 if (idx >= 0 && !snap.lines[idx].text.isEmpty() && resolveWordChunk(snap.trackKey, snap.lines, idx, syncPos, snap.playing, CURSOR_HUD)) {
                     CachedLinePlan plan = CURSOR_HUD.plan;
                     plan.ensureMeasured(font);
-                    String line = plan.prefixJoined[CURSOR_HUD.chunkIndex][CURSOR_HUD.revealedCount - 1];
-                    int cy = "front".equals(snap.lyricsPos) ? (sh - 58) : ("side".equals(snap.lyricsPos) ? 68 : 29);
-                    int lw = font.method_1727(line);
-                    int col = withAlpha(0xFFFFFF, snap.playing ? 250 : 168);
-                    ctx.method_51433(font, line, (sw - lw) / 2, cy, col, true);
+                    int ci = CURSOR_HUD.chunkIndex;
+                    String[] words = plan.chunks[ci];
+                    int[] wordW = plan.wordWidths[ci];
+                    int totalW = plan.totalWidths[ci];
+                    int spaceW = plan.spaceW;
+                    int wordCount = Math.min(words.length, BOUNCE_HUD.wordCx.length);
+
+                    float tailFade = 1.0f;
+                    if (snap.playing && CURSOR_HUD.chunkEndMs > syncPos && (CURSOR_HUD.chunkEndMs - syncPos) < 160L) {
+                        tailFade = Math.max(0.08f, (CURSOR_HUD.chunkEndMs - syncPos) / 160.0f);
+                    }
+                    float masterAlpha = (snap.playing ? 1.0f : 0.62f) * tailFade;
+                    int accent = resolveLyricsAccentRgb(snap);
+                    int activeRgb = mixRgb(accent, 0xFFFFFF, 0.22f);
+                    int sungRgb = mixRgb(accent, 0xFFFFFF, 0.44f);
+                    int upRgb = mixRgb(0xE2E8F0, accent, 0.18f);
+
+                    float restY = -9.5f;
+                    computeBounceState(wordCount, wordW, totalW, spaceW, CURSOR_HUD, syncPos, snap.playing, restY, BOUNCE_HUD);
+                    int activeIdx = BOUNCE_HUD.activeIdx;
+
+                    float cy = "front".equals(snap.lyricsPos) ? (sh - 56f) : ("side".equals(snap.lyricsPos) ? 74f : 38f);
+                    float cxCenter = sw * 0.5f;
+
+                    Matrix3x2fStack lmat = ctx.method_51448();
+                    lmat.pushMatrix();
+                    lmat.translate(cxCenter, cy);
+                    lmat.scale(1.12f, 1.12f);
+
+                    // 1) Words (sky-colored active highlight + crisp shadow)
+                    float curX = -totalW * 0.5f;
+                    for (int wi = 0; wi < wordCount; wi++) {
+                        boolean isAct = (wi == activeIdx);
+                        boolean isSung = (wi < activeIdx);
+                        float wAlpha = masterAlpha * (isAct ? 1.0f : (isSung ? 0.94f : 0.60f));
+                        int col = withAlpha(isAct ? activeRgb : (isSung ? sungRgb : upRgb), Math.round(wAlpha * 255f));
+                        int lift = (isAct && snap.playing && BOUNCE_HUD.impactAgeMs < 140f) ? -1 : 0;
+                        ctx.method_51433(font, words[wi], Math.round(curX), lift, col, true);
+                        curX += wordW[wi] + spaceW;
+                    }
+
+                    // 2) Target orbs above every word
+                    for (int wi = 0; wi < wordCount; wi++) {
+                        float ox = BOUNCE_HUD.wordCx[wi];
+                        if (wi < activeIdx) {
+                            draw2dOrb(ctx, font, KARAOKE_ORB_TEXT, ox, restY, 0.50f, 0.50f, withAlpha(accent, Math.round(masterAlpha * 0.88f * 255f)));
+                        } else if (wi > activeIdx) {
+                            draw2dOrb(ctx, font, KARAOKE_RING_TEXT, ox, restY, 0.52f, 0.52f, withAlpha(accent, Math.round(masterAlpha * 0.55f * 255f)));
+                        } else if (snap.playing && BOUNCE_HUD.impactAgeMs < 290f) {
+                            float rt = BOUNCE_HUD.impactAgeMs / 290f;
+                            float rScale = 0.82f + 1.25f * rt;
+                            float rAlpha = (1.0f - rt) * (1.0f - rt) * 0.90f * masterAlpha;
+                            draw2dOrb(ctx, font, KARAOKE_RING_TEXT, ox, restY, rScale, rScale, withAlpha(accent, Math.round(rAlpha * 255f)));
+                        }
+                    }
+
+                    // 3) Flight trail + Hero Bouncing Ball
+                    if (BOUNCE_HUD.hasTrail) {
+                        draw2dOrb(ctx, font, KARAOKE_ORB_TEXT, BOUNCE_HUD.trailX, BOUNCE_HUD.trailY, 0.52f, 0.52f, withAlpha(accent, Math.round(masterAlpha * 0.34f * 255f)));
+                    }
+                    float bx = BOUNCE_HUD.ballX;
+                    float by = BOUNCE_HUD.ballY;
+                    float sx = BOUNCE_HUD.squashX;
+                    float sy = BOUNCE_HUD.squashY;
+                    draw2dOrb(ctx, font, KARAOKE_ORB_TEXT, bx, by, 1.48f * sx, 1.48f * sy, withAlpha(accent, Math.round(masterAlpha * 0.40f * 255f)));
+                    draw2dOrb(ctx, font, KARAOKE_ORB_TEXT, bx, by, 0.94f * sx, 0.94f * sy, withAlpha(accent, Math.round(masterAlpha * 255f)));
+                    draw2dOrb(ctx, font, KARAOKE_ORB_TEXT, bx - 0.7f, by - 0.7f, 0.36f, 0.36f, withAlpha(0xFFFFFF, Math.round(masterAlpha * 0.94f * 255f)));
+
+                    lmat.popMatrix();
                 }
             }
         } catch (Throwable t) {

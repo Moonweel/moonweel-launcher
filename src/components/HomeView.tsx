@@ -512,9 +512,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           onClick={onOpenMods}
           className="group flex items-center gap-3 text-left hover:text-white transition-colors min-w-0"
         >
-          <div className="relative w-12 h-9 rounded-lg overflow-hidden border border-sky-400/35 shrink-0 bg-[#060c18]">
-            <img src="./cards/fps-turbo.jpg" alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
+          <div
+            className={`relative w-10 h-9 rounded-lg border shrink-0 flex items-center justify-center transition-all ${
+              ultraFpsActive
+                ? 'bg-sky-500/20 border-sky-400/60 text-sky-300 shadow-[0_0_16px_-4px_rgba(56,189,248,0.7)]'
+                : 'bg-white/[0.04] border-white/[0.1] text-sky-300/80 group-hover:border-sky-400/40'
+            }`}
+          >
+            <Zap className={`w-4 h-4 ${ultraFpsActive ? 'fill-current' : ''}`} />
           </div>
           <div className="leading-tight min-w-0">
             <div className="text-[12px] font-bold text-white tabular-nums">{activeModCount} Aktif Mod</div>
