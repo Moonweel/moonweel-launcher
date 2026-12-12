@@ -10,7 +10,8 @@
     "GameRendererMixin",
     "InGameHudMixin",
     "SkyboxifyUvMixin",
-    "MinecraftClientMixin"
+    "MinecraftClientMixin",
+    "ScreenThemeMixin"
   ],
   "injectors": {
     "defaultRequire": 0
