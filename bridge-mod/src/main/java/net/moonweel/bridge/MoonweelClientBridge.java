@@ -89,6 +89,32 @@ public final class MoonweelClientBridge {
     private static class_2960 brandLogoTexId = null;
     private static class_1043 brandLogoTexObj = null;
 
+    private static boolean titleBgTried = false;
+    private static class_2960 titleBgTexId = null;
+    private static class_1043 titleBgTexObj = null;
+
+    public static class_2960 getOrLoadTitleBackdrop(class_310 mc) {
+        if (titleBgTexId != null) return titleBgTexId;
+        if (titleBgTried || mc == null) return null;
+        titleBgTried = true;
+        try (var is = MoonweelClientBridge.class.getResourceAsStream("/assets/moonweel-bridge/title_bg.png")) {
+            if (is == null) return null;
+            byte[] bytes = is.readAllBytes();
+            if (bytes.length < 128) return null;
+            class_1060 tm = mc.method_1531();
+            if (tm == null) return null;
+            class_1011 img = class_1011.method_4309(new ByteArrayInputStream(bytes));
+            class_2960 id = class_2960.method_60655("moonweel", "title_bg");
+            class_1043 tex = new class_1043(() -> "moonweel_title_bg", img);
+            tm.method_4616(id, tex);
+            titleBgTexObj = tex;
+            titleBgTexId = id;
+            return id;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     public static SkyItem getActiveSkyItem() {
         String fn = activeSkyFilename;
         if (fn == null || fn.isEmpty()) return null;

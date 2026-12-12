@@ -188,8 +188,15 @@ public final class MoonweelClientScreen extends class_437 {
         { "sky", "Gökyüzü" }
     };
 
+    private final class_437 parentScreen;
+
     public MoonweelClientScreen() {
+        this(null);
+    }
+
+    public MoonweelClientScreen(class_437 parentScreen) {
         super(class_2561.method_43470("Moonweel Client"));
+        this.parentScreen = parentScreen;
     }
 
     @Override
@@ -200,14 +207,14 @@ public final class MoonweelClientScreen extends class_437 {
     @Override
     public void method_25420(class_332 ctx, int mouseX, int mouseY, float delta) {
         // Lightweight translucent dim without heavy multi-pass Gaussian blur
-        ctx.method_25294(0, 0, this.field_22789, this.field_22790, 0x62030712);
+        ctx.method_25294(0, 0, this.field_22789, this.field_22790, parentScreen != null ? 0xC8030712 : 0x62030712);
     }
 
     @Override
     public void method_25419() {
         MoonweelHudConfig.save();
         class_310 mc = class_310.method_1551();
-        if (mc != null) mc.method_1507(null);
+        if (mc != null) mc.method_1507(parentScreen);
     }
 
     /** Sleek Lunar/Feather-proportioned responsive UI scale so F9 stays compact & centered even on GUI Scale 3/4. */
@@ -339,8 +346,8 @@ public final class MoonweelClientScreen extends class_437 {
             MoonweelPvpRuntime.fillRounded(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, boostHov ? 0xFF122645 : 0xFF0B1528);
             MoonweelPvpRuntime.drawRoundedBorder(ctx, boostBtnX, boostBtnY, boostBtnW, 20, R4, boostHov ? COL_BORDER_HOV : COL_BORDER_IDLE);
         }
-        String boostLbl = turboOn ? "⚡ Ultra FPS: AÇIK" : "⚡ FPS Boost";
-        String boostClip = font.method_27523(boostLbl, boostBtnW - 8);
+        String boostLbl = turboOn ? "⚡ FPS: AÇIK" : "⚡ FPS Boost";
+        String boostClip = font.method_27523(boostLbl, boostBtnW - 6);
         int blw = font.method_1727(boostClip);
         ctx.method_51433(font, boostClip, boostBtnX + (boostBtnW - blw) / 2, boostBtnY + 6, turboOn ? 0xFF03101F : 0xFF7DD3FC, !turboOn);
 
@@ -586,7 +593,7 @@ public final class MoonweelClientScreen extends class_437 {
 
             String title = isZoomCard ? "Optic Zoom" : c.title;
             String subtitle = isZoomCard
-                    ? "Tuş için sağdaki rozete tıkla"
+                    ? "Tuş değiştirmek için tıkla"
                     : c.subtitle;
 
             int textX = ix + iconBox + 6;
@@ -1600,7 +1607,11 @@ public final class MoonweelClientScreen extends class_437 {
         }
         if (hit(mx, my, hudBtnX, py + 10, hudBtnW, 20)) {
             class_310 mc = class_310.method_1551();
-            if (mc != null) mc.method_1507(new MoonweelHudEditorScreen(this));
+            if (mc != null && mc.field_1687 != null) {
+                mc.method_1507(new MoonweelHudEditorScreen(this));
+            } else {
+                toast("HUD Düzenle oyun içindeyken açılır.");
+            }
             return true;
         }
         if (hit(mx, my, px + pw - 26, py + 10, 20, 20)) {

@@ -9,7 +9,8 @@
     "PlayerEntityRendererMixin",
     "GameRendererMixin",
     "InGameHudMixin",
-    "SkyboxifyUvMixin"
+    "SkyboxifyUvMixin",
+    "MinecraftClientMixin"
   ],
   "injectors": {
     "defaultRequire": 0
