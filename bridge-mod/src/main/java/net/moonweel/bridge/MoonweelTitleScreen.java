@@ -355,7 +355,24 @@ public final class MoonweelTitleScreen extends class_437 {
      * Called by ScreenThemeMixin on MultiplayerScreen (class_500) & SelectWorldScreen (class_526)
      * to replace the dark vanilla swamp panorama with Moonweel's animated HDR shader glass theme!
      */
-    public static void renderSubscreenBackdrop(class_332 ctx, int screenW, int screenH, boolean isMultiplayer) {
+    /** Safe entry used by ScreenThemeMixin. Returns false if nothing was drawn (caller keeps vanilla). */
+    public static boolean renderSubscreenBackdrop(class_332 ctx, int screenW, int screenH, boolean isMultiplayer) {
+        if (disabled) return false;
+        Matrix3x2fStack stack = null;
+        int depth0 = -1;
+        try {
+            stack = ctx.method_51448();
+            depth0 = MoonweelSafeRender.depth(stack);
+            renderSubscreenBackdropImpl(ctx, screenW, screenH, isMultiplayer);
+            return true;
+        } catch (Throwable t) {
+            MoonweelSafeRender.unwindTo(stack, depth0);
+            disableAfterFailure(t);
+            return false;
+        }
+    }
+
+    private static void renderSubscreenBackdropImpl(class_332 ctx, int screenW, int screenH, boolean isMultiplayer) {
         class_310 mc = class_310.method_1551();
         if (mc == null || mc.field_1772 == null) return;
         class_327 font = mc.field_1772;
@@ -434,8 +451,45 @@ public final class MoonweelTitleScreen extends class_437 {
         mats.popMatrix();
     }
 
+    /**
+     * Set permanently (for this session) after the first render failure. When true the
+     * custom menu steps aside and vanilla screens are used, so the client always stays bootable.
+     */
+    public static volatile boolean disabled = false;
+
+    private static void disableAfterFailure(Throwable t) {
+        if (disabled) return;
+        disabled = true;
+        try {
+            System.err.println("[Moonweel] Custom menu disabled after render error, falling back to vanilla: " + t);
+        } catch (Throwable ignored) {}
+    }
+
     @Override
     public void method_25394(class_332 ctx, int rawMouseX, int rawMouseY, float delta) {
+        class_310 mc = class_310.method_1551();
+        if (disabled) {
+            if (mc != null) {
+                try { mc.execute(() -> mc.method_1507(new net.minecraft.class_442())); } catch (Throwable ignored) {}
+            }
+            return;
+        }
+        Matrix3x2fStack stack = null;
+        int depth0 = -1;
+        try {
+            stack = ctx.method_51448();
+            depth0 = MoonweelSafeRender.depth(stack);
+            renderImpl(ctx, rawMouseX, rawMouseY, delta);
+        } catch (Throwable t) {
+            MoonweelSafeRender.unwindTo(stack, depth0);
+            disableAfterFailure(t);
+            if (mc != null) {
+                try { mc.execute(() -> mc.method_1507(new net.minecraft.class_442())); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private void renderImpl(class_332 ctx, int rawMouseX, int rawMouseY, float delta) {
         class_310 mc = class_310.method_1551();
         if (mc == null || mc.field_1772 == null) return;
         class_327 font = mc.field_1772;

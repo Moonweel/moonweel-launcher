@@ -55,10 +55,12 @@ import {
   UpdateState,
   checkForUpdates,
   consumeJustUpdatedInfo,
+  consumeUpdateFailedInfo,
   downloadUpdate,
   getUpdateState,
   installDownloadedUpdate,
   isUpdateHandedOff,
+  recentlyFailedToInstall,
   setUpdateListener,
   startUpdateScheduler
 } from './updater';
@@ -1596,7 +1598,8 @@ function registerIpc() {
     isMaximized: mainWindow?.isMaximized() ?? false,
     demoMode: Boolean(process.env.MOONWEEL_CAPTURE_DEMO),
     capturePage: process.env.MOONWEEL_CAPTURE_PAGE || '',
-    justUpdated: consumeJustUpdatedInfo()
+    justUpdated: consumeJustUpdatedInfo(),
+    updateFailed: consumeUpdateFailedInfo()
   }));
 
   ipcMain.handle('window:minimize', () => mainWindow?.minimize());
@@ -1618,7 +1621,14 @@ function registerIpc() {
     const root = path.resolve(getDataRoot());
     const resolved = path.resolve(target || root);
     if (resolved === root || resolved.startsWith(root + path.sep)) {
-      return shell.openPath(resolved);
+      try {
+        // Folders open normally; files are only revealed in Explorer (never executed: no .exe/.jar launch via IPC)
+        if (fs.statSync(resolved).isDirectory()) return shell.openPath(resolved);
+        shell.showItemInFolder(resolved);
+        return '';
+      } catch {
+        return '';
+      }
     }
     return '';
   });
@@ -2044,10 +2054,18 @@ function registerIpc() {
   });
 
   ipcMain.handle('profile:openFolder', (_ev, profileId: string, sub?: string) => {
-    const base = ensureInstanceStructure(profileId);
-    const target = sub ? resolveInside(base, sub) : base;
-    fs.mkdirSync(target, { recursive: true });
-    return shell.openPath(target);
+    try {
+      const base = ensureInstanceStructure(profileId);
+      const target = sub ? resolveInside(base, sub) : base;
+      if (fs.existsSync(target) && !fs.statSync(target).isDirectory()) {
+        shell.showItemInFolder(target); // never execute a file through this IPC
+        return '';
+      }
+      fs.mkdirSync(target, { recursive: true });
+      return shell.openPath(target);
+    } catch {
+      return '';
+    }
   });
 
   // Content management
@@ -3055,7 +3073,8 @@ app.on('before-quit', (ev) => {
     app.isPackaged &&
     config?.settings?.autoUpdate &&
     runningNow.length === 0 &&
-    getUpdateState().phase === 'ready'
+    getUpdateState().phase === 'ready' &&
+    !recentlyFailedToInstall(getUpdateState().latestVersion)
   ) {
     tasks.push(installDownloadedUpdate({ relaunch: false }).catch(() => {}));
   }

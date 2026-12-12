@@ -22,6 +22,7 @@ public class MinecraftClientMixin {
     )
     private class_437 moonweel$replaceTitleScreen(class_437 screen) {
         try {
+            if (MoonweelTitleScreen.disabled) return screen;
             class_310 mc = (class_310) (Object) this;
             if (screen instanceof class_442 || (screen == null && mc.field_1687 == null)) {
                 return new MoonweelTitleScreen();

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "moonweel-bridge",
-  "version": "3.0.5",
+  "version": "3.0.6",
   "name": "Moonweel Client Engine",
   "description": "Native in-game Moonweel Client: drag-and-drop PvP HUD editor, Totem/Pearl/Armor/Potion/Keystrokes/CPS widgets, ToggleSprint, Fullbright, Optic Zoom, 3D Spotify lyrics, TAB badge, and global launcher chat.",
   "authors": ["Moonweel Network"],
@@ -17,6 +17,7 @@
     "moonweel-bridge.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.15.0"
+    "fabricloader": ">=0.15.0",
+    "minecraft": "~1.21.11"
   }
 }

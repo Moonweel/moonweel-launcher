@@ -23,13 +23,19 @@ public abstract class ScreenThemeMixin {
 
     @Inject(method = "method_25420", at = @At("HEAD"), cancellable = true)
     private void moonweel$renderAnimatedMenuBackdrop(class_332 ctx, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        Object self = this;
-        boolean isMp = self instanceof class_500;
-        boolean isSp = self instanceof class_526;
-        if (!isMp && !isSp) return;
-        class_310 mc = class_310.method_1551();
-        if (mc == null || mc.field_1687 != null) return; // only in main menus, never in-world
-        MoonweelTitleScreen.renderSubscreenBackdrop(ctx, this.field_22789, this.field_22790, isMp);
-        ci.cancel();
+        try {
+            if (MoonweelTitleScreen.disabled) return;
+            Object self = this;
+            boolean isMp = self instanceof class_500;
+            boolean isSp = self instanceof class_526;
+            if (!isMp && !isSp) return;
+            class_310 mc = class_310.method_1551();
+            if (mc == null || mc.field_1687 != null) return; // only in main menus, never in-world
+            if (MoonweelTitleScreen.renderSubscreenBackdrop(ctx, this.field_22789, this.field_22790, isMp)) {
+                ci.cancel();
+            }
+        } catch (Throwable ignored) {
+            // Never break vanilla screens: fall through to the normal background
+        }
     }
 }

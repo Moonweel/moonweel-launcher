@@ -921,6 +921,8 @@ final class MoonweelNativeOverlay {
         if (mc == null || mc.field_1687 == null || mc.field_1724 == null || mc.field_1772 == null || mc.field_1690 == null) return;
         if (mc.field_1690.field_1842) return; // Respect F1 hidden HUD
 
+        Matrix3x2fStack hudStack0 = ctx.method_51448();
+        int hudDepth0 = MoonweelSafeRender.depth(hudStack0);
         try {
             int sw = ctx.method_51421();
             int sh = ctx.method_51443();
@@ -1045,6 +1047,7 @@ final class MoonweelNativeOverlay {
                 }
             }
         } catch (Throwable t) {
+            MoonweelSafeRender.unwindTo(hudStack0, hudDepth0);
             if (!loggedHudErr) {
                 loggedHudErr = true;
                 System.err.println("[MoonweelBridge] Native HUD render warning: " + t);

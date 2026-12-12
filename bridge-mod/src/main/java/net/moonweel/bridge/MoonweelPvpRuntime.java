@@ -539,7 +539,11 @@ public final class MoonweelPvpRuntime {
     }
 
     private static void onHudRender(class_332 ctx, class_9779 tickCounter) {
+        Matrix3x2fStack hudStack = null;
+        int hudDepth0 = -1;
         try {
+            hudStack = ctx.method_51448();
+            hudDepth0 = MoonweelSafeRender.depth(hudStack);
             class_310 mc = class_310.method_1551();
             if (mc == null || mc.field_1687 == null || mc.field_1724 == null) return;
             long nowMs = System.currentTimeMillis();
@@ -551,7 +555,10 @@ public final class MoonweelPvpRuntime {
             int sw = win != null ? win.method_4486() : 427;
             int sh = win != null ? win.method_4502() : 240;
             renderAllWidgets(ctx, mc, sw, sh, false, null, null);
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+            // A widget threw between push/pop: restore the stack so the rest of the HUD isn't garbled
+            MoonweelSafeRender.unwindTo(hudStack, hudDepth0);
+        }
     }
 
     /** Renders all enabled HUD widgets with GUI-scale normalization and zero per-frame allocations. */

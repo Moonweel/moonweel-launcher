@@ -271,18 +271,31 @@ export function loadConfig(): LauncherConfig {
   fs.mkdirSync(getDataRoot(), { recursive: true });
   const cp = getConfigPath();
   let cfg = defaultConfig();
-  if (fs.existsSync(cp)) {
+  const tryParse = (file: string): any | null => {
     try {
-      const parsed = JSON.parse(fs.readFileSync(cp, 'utf8'));
-      cfg = {
-        ...cfg,
-        ...parsed,
-        settings: { ...cfg.settings, ...(parsed.settings || {}) },
-        profiles: Array.isArray(parsed.profiles) && parsed.profiles.length > 0 ? parsed.profiles : cfg.profiles
-      };
+      if (!fs.existsSync(file)) return null;
+      const txt = fs.readFileSync(file, 'utf8');
+      if (!txt.trim()) return null;
+      const obj = JSON.parse(txt);
+      return obj && typeof obj === 'object' ? obj : null;
     } catch {
-      // Keep default if corrupted
+      return null;
     }
+  };
+  let parsed = tryParse(cp);
+  if (!parsed && fs.existsSync(cp)) {
+    // Corrupted (e.g. power loss mid-write): keep the broken file for recovery instead of overwriting it,
+    // and fall back to the last good backup so profiles, accounts and skins survive.
+    try { fs.renameSync(cp, cp.replace(/\.json$/i, `.corrupt-${Date.now()}.json`)); } catch {}
+  }
+  if (!parsed) parsed = tryParse(`${cp}.bak`);
+  if (parsed) {
+    cfg = {
+      ...cfg,
+      ...parsed,
+      settings: { ...cfg.settings, ...(parsed.settings || {}) },
+      profiles: Array.isArray(parsed.profiles) && parsed.profiles.length > 0 ? parsed.profiles : cfg.profiles
+    };
   }
   if ((cfg.uiLayoutVersion || 1) < 2) {
     cfg.settings.startPage = 'home';
@@ -355,7 +368,26 @@ export function saveConfig(cfg: LauncherConfig): void {
   }
   fs.mkdirSync(getDataRoot(), { recursive: true });
   const cp = getConfigPath();
-  fs.writeFileSync(cp, JSON.stringify(cfg, null, 2), 'utf8');
+  writeFileAtomic(cp, JSON.stringify(cfg, null, 2), true);
+}
+
+/**
+ * Crash-safe write: write a temp file, then rename over the target (rename is atomic on NTFS),
+ * optionally keeping the previous good copy as `<file>.bak`.
+ */
+export function writeFileAtomic(target: string, data: string, keepBackup = false): void {
+  const tmp = `${target}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, data, 'utf8');
+  if (keepBackup && fs.existsSync(target)) {
+    try { fs.copyFileSync(target, `${target}.bak`); } catch {}
+  }
+  try {
+    fs.renameSync(tmp, target);
+  } catch {
+    // Target briefly locked (antivirus/indexer): fall back to direct write, then drop the temp file
+    fs.writeFileSync(target, data, 'utf8');
+    try { fs.unlinkSync(tmp); } catch {}
+  }
 }
 
 export function saveConfigSoon(cfg: LauncherConfig, delayMs = 150): void {

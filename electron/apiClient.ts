@@ -1,8 +1,19 @@
 import crypto from 'node:crypto';
+import { app } from 'electron';
 import { getSigningKey } from './signingKey';
 
 export const API_BASE = 'https://moonweel.net/api/launcher';
-export const APP_VERSION = '3.0.18';
+
+// Single source of truth: the version baked into package.json by electron-builder.
+// (A hardcoded copy here could drift from the installer version and cause endless update loops.)
+const FALLBACK_APP_VERSION = '3.0.19';
+export const APP_VERSION: string = (() => {
+  try {
+    const v = String(app?.getVersion?.() || '').trim();
+    if (/^\d+\.\d+\.\d+$/.test(v) && v !== '0.0.0') return v;
+  } catch {}
+  return FALLBACK_APP_VERSION;
+})();
 
 function canonicalJson(obj: Record<string, unknown>): string {
   const sorted: Record<string, unknown> = {};
@@ -153,7 +164,8 @@ export async function fetchServerStatus(timeoutMs = 7000): Promise<any> {
       server: { name: 'Moonweel Network', address: 'moonweel.net', version: '1.21.11', online: false, players: 0, smpPlayers: 0, maxPlayers: 2999 },
       reward: { enabled: true, label: '1× Amethyst Key', totalClaimed: 0 },
       activeLaunchers: 0,
-      release: { version: APP_VERSION },
+      // `offline` lets the updater tell "server unreachable" apart from "already up to date"
+      release: { version: APP_VERSION, offline: true },
       news: []
     };
   }

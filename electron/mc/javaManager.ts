@@ -193,47 +193,94 @@ export function invalidateJavaCache(): void {
   scanCache = null;
 }
 
+const inFlightJavaInstalls = new Map<number, Promise<JavaInfo>>();
+
 export async function installTemurinJava(
   major: number,
   onProgress: (stage: string, percent: number) => void
 ): Promise<JavaInfo> {
   const targetMajor = major <= 8 ? 8 : major <= 17 ? 17 : major <= 21 ? 21 : 25;
+  const existing = inFlightJavaInstalls.get(targetMajor);
+  if (existing) {
+    onProgress(`Java ${targetMajor} kurulumu zaten devam ediyor...`, 40);
+    return existing;
+  }
+  const job = runTemurinInstall(targetMajor, onProgress).finally(() => {
+    inFlightJavaInstalls.delete(targetMajor);
+  });
+  inFlightJavaInstalls.set(targetMajor, job);
+  return job;
+}
+
+async function runTemurinInstall(
+  targetMajor: number,
+  onProgress: (stage: string, percent: number) => void
+): Promise<JavaInfo> {
   const runtimeDir = getRuntimeDir();
   const targetDir = path.join(runtimeDir, `java-${targetMajor}`);
   await fsp.mkdir(runtimeDir, { recursive: true });
-  const zipPath = path.join(runtimeDir, `temurin-jre-${targetMajor}.zip`);
+  const zipPath = path.join(runtimeDir, `temurin-jre-${targetMajor}.${process.pid}.zip.part`);
+  const stagingDir = path.join(runtimeDir, `java-${targetMajor}.staging-${process.pid}`);
 
   onProgress(`Java ${targetMajor} (Temurin) indiriliyor...`, 5);
   const url = `https://api.adoptium.net/v3/binary/latest/${targetMajor}/ga/windows/x64/jre/hotspot/normal/eclipse?project=jdk`;
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'MoonweelLauncher/1.0.5' },
-    redirect: 'follow'
-  });
-  if (!res.ok || !res.body) {
-    throw new Error(`Java ${targetMajor} indirilemedi (HTTP ${res.status}).`);
-  }
-  const total = Number(res.headers.get('content-length') || '0');
-  let received = 0;
-  let lastEmit = 0;
-  const nodeStream = Readable.fromWeb(res.body as any);
-  nodeStream.on('data', (chunk: Buffer) => {
-    received += chunk.length;
-    const now = Date.now();
-    if (total > 0 && now - lastEmit >= 180) {
-      lastEmit = now;
-      const pct = Math.min(78, Math.round((received / total) * 73) + 5);
-      const mb = (received / (1024 * 1024)).toFixed(1);
-      const totMb = (total / (1024 * 1024)).toFixed(1);
-      onProgress(`Java ${targetMajor} indiriliyor... (${mb} / ${totMb} MB)`, pct);
-    }
-  });
-  await pipeline(nodeStream, fs.createWriteStream(zipPath));
 
-  onProgress(`Java ${targetMajor} dosyaları çıkarılıyor...`, 82);
-  if (fs.existsSync(targetDir)) {
-    await fsp.rm(targetDir, { recursive: true, force: true });
+  // Idle timeout resets on every chunk (30s) + overall 15m cap so stalled connections never hang forever
+  const ctrl = new AbortController();
+  const IDLE_MS = 30_000;
+  let idleTimer: NodeJS.Timeout = setTimeout(() => ctrl.abort(), IDLE_MS);
+  const overallTimer = setTimeout(() => ctrl.abort(), 15 * 60_000);
+  const bumpIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => ctrl.abort(), IDLE_MS);
+  };
+
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'MoonweelLauncher/3.0' },
+      redirect: 'follow',
+      signal: ctrl.signal
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Java ${targetMajor} indirilemedi (HTTP ${res.status}).`);
+    }
+    const total = Number(res.headers.get('content-length') || '0');
+    let received = 0;
+    let lastEmit = 0;
+    const nodeStream = Readable.fromWeb(res.body as any);
+    nodeStream.on('data', (chunk: Buffer) => {
+      bumpIdle();
+      received += chunk.length;
+      const now = Date.now();
+      if (total > 0 && now - lastEmit >= 180) {
+        lastEmit = now;
+        const pct = Math.min(78, Math.round((received / total) * 73) + 5);
+        const mb = (received / (1024 * 1024)).toFixed(1);
+        const totMb = (total / (1024 * 1024)).toFixed(1);
+        onProgress(`Java ${targetMajor} indiriliyor... (${mb} / ${totMb} MB)`, pct);
+      }
+    });
+    await pipeline(nodeStream, fs.createWriteStream(zipPath));
+    if (total > 0 && fs.statSync(zipPath).size !== total) {
+      throw new Error(`Java ${targetMajor} indirmesi eksik tamamlandı.`);
+    }
+  } catch (e: any) {
+    try { if (fs.existsSync(zipPath)) await fsp.unlink(zipPath); } catch {}
+    if (ctrl.signal.aborted) {
+      throw new Error(`Java ${targetMajor} indirmesi zaman aşımına uğradı (bağlantı durdu). Tekrar dene.`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(idleTimer);
+    clearTimeout(overallTimer);
   }
-  await fsp.mkdir(targetDir, { recursive: true });
+
+  // Extract into staging directory first so an existing working Java is never wiped by a failed extract
+  onProgress(`Java ${targetMajor} dosyaları çıkarılıyor...`, 82);
+  if (fs.existsSync(stagingDir)) {
+    await fsp.rm(stagingDir, { recursive: true, force: true });
+  }
+  await fsp.mkdir(stagingDir, { recursive: true });
   let fakePct = 82;
   const tick = setInterval(() => {
     fakePct = Math.min(93, fakePct + 1);
@@ -244,7 +291,7 @@ export async function installTemurinJava(
     let extracted = false;
     if (fs.existsSync(tarExe)) {
       try {
-        await execFileAsync(tarExe, ['-xf', zipPath, '-C', targetDir], {
+        await execFileAsync(tarExe, ['-xf', zipPath, '-C', stagingDir], {
           timeout: 180000,
           windowsHide: true
         });
@@ -256,16 +303,38 @@ export async function installTemurinJava(
     if (!extracted) {
       await execFileAsync(
         'powershell.exe',
-        ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`],
+        ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${stagingDir.replace(/'/g, "''")}' -Force`],
         { timeout: 180000, windowsHide: true }
       );
     }
+  } catch (e) {
+    try { await fsp.rm(stagingDir, { recursive: true, force: true }); } catch {}
+    throw e;
   } finally {
     clearInterval(tick);
+    try { if (fs.existsSync(zipPath)) await fsp.unlink(zipPath); } catch {}
   }
-  try { await fsp.unlink(zipPath); } catch {}
 
   onProgress(`Java ${targetMajor} doğrulanıyor...`, 95);
+  const stagedExes = await findBinInDirAsync(stagingDir, 3);
+  let validStaged = false;
+  for (const exe of stagedExes) {
+    const info = await probeJavaAsync(exe);
+    if (info && info.major >= targetMajor) {
+      validStaged = true;
+      break;
+    }
+  }
+  if (!validStaged) {
+    try { await fsp.rm(stagingDir, { recursive: true, force: true }); } catch {}
+    throw new Error(`Java ${targetMajor} çıkarıldı ancak geçerli javaw.exe bulunamadı.`);
+  }
+
+  if (fs.existsSync(targetDir)) {
+    await fsp.rm(targetDir, { recursive: true, force: true });
+  }
+  await fsp.rename(stagingDir, targetDir);
+
   invalidateJavaCache();
   const exes = await findBinInDirAsync(targetDir, 3);
   for (const exe of exes) {
@@ -275,7 +344,7 @@ export async function installTemurinJava(
       return info;
     }
   }
-  throw new Error(`Java ${targetMajor} çıkarıldı ancak javaw.exe bulunamadı.`);
+  throw new Error(`Java ${targetMajor} kuruldu ancak javaw.exe bulunamadı.`);
 }
 
 export async function installTemurinJava21(

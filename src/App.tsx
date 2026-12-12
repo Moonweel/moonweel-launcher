@@ -51,7 +51,7 @@ const DEMO_PREVIEW_ITEMS: ContentItem[] = [
 
 export default function App() {
   const [config, setConfig] = useState<LauncherConfig | null>(null);
-  const [appVersion, setAppVersion] = useState('3.0.18');
+  const [appVersion, setAppVersion] = useState('3.0.19');
   const [showSplash, setShowSplash] = useState(true);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const lastLaunchConnectRef = useRef(false);
@@ -117,10 +117,15 @@ export default function App() {
     (next: PageId) => {
       setHistory((prev) => {
         const sliced = prev.slice(0, histIdx + 1);
-        if (sliced[sliced.length - 1] === next) return sliced;
-        return [...sliced, next].slice(-20);
+        // Clicking the page you're already on must stay there (old code advanced the index past the end -> Instance page)
+        if (sliced[sliced.length - 1] === next) {
+          setHistIdx(sliced.length - 1);
+          return sliced;
+        }
+        const nextHist = [...sliced, next].slice(-20);
+        setHistIdx(nextHist.length - 1);
+        return nextHist;
       });
-      setHistIdx((i) => Math.min(i + 1, 19));
     },
     [histIdx]
   );
@@ -132,9 +137,14 @@ export default function App() {
         return;
       }
       setLoadingItems(true);
-      const r = await window.moonweel.listContent(profileId);
-      setLoadingItems(false);
-      if (r?.ok) setItems(r.items || []);
+      try {
+        const r = await window.moonweel.listContent(profileId);
+        if (r?.ok) setItems(r.items || []);
+      } catch {
+        // keep previous list; never leave the spinner stuck
+      } finally {
+        setLoadingItems(false);
+      }
     },
     [demoMode]
   );
@@ -175,6 +185,8 @@ export default function App() {
       if (data.justUpdated?.to) {
         const fromTxt = data.justUpdated.from ? `v${data.justUpdated.from} → ` : '';
         notify('success', `Moonweel Launcher güncellendi! (${fromTxt}v${data.justUpdated.to})`);
+      } else if (data.updateFailed?.to) {
+        notify('error', `v${data.updateFailed.to} güncellemesi kurulamadı (antivirüs/izin engeli olabilir). Güncelle'ye basarak tekrar deneyebilirsin.`);
       }
       setOsVersion(data.osVersion || 'Windows');
       if (data.updateState) setUpdateState(data.updateState);
@@ -195,6 +207,10 @@ export default function App() {
       setLaunching(data.launching || []);
       setIsMaximized(Boolean(data.isMaximized));
       loadContent(cfg.activeProfileId, isDemo);
+    }).catch(() => {
+      // Never leave the user staring at the splash forever if init fails
+      setShowSplash(false);
+      notify('error', 'Launcher başlatılırken bir hata oluştu. Lütfen launcher’ı yeniden aç.');
     });
 
     refreshStatus();

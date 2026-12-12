@@ -16,7 +16,8 @@ import {
   getSharedLibrariesDir,
   getSharedVersionsDir,
   offlineUuid,
-  saveConfig
+  saveConfig,
+  writeFileAtomic
 } from '../store';
 import { getValidMicrosoftSession } from '../msAuth';
 import {
@@ -33,13 +34,28 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-3.0.5.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-3.0.6.jar';
+
+// The bridge jar is compiled against Minecraft 1.21.11 intermediary names (new render pipeline,
+// input records, Matrix3x2f GUI stack). Loading it on any other version crashes vanilla screens.
+const BRIDGE_MC_VERSION = '1.21.11';
 
 function supportsLiveBridge(mcVersion: string): boolean {
-  const parts = mcVersion.split('.').map((x) => parseInt(x, 10) || 0);
-  if (parts[0] >= 2) return true;
-  if (parts[0] !== 1) return false;
-  return parts[1] > 20 || (parts[1] === 20 && parts[2] >= 4);
+  return mcVersion === BRIDGE_MC_VERSION;
+}
+
+function removeBridgeJars(instanceDir: string): void {
+  try {
+    const modsDir = path.join(instanceDir, 'mods');
+    if (!fs.existsSync(modsDir)) return;
+    for (const f of fs.readdirSync(modsDir)) {
+      if (f.startsWith('moonweel-bridge-') && f.endsWith('.jar')) {
+        try { fs.unlinkSync(path.join(modsDir, f)); } catch {}
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
 }
 
 /** One-time non-destructive disable of legacy threadtweak JAR (lowers worker thread priority to 1 on hybrid CPUs). */
@@ -72,6 +88,8 @@ function migrateLegacyThreadTweak(instanceDir: string, log: (line: string) => vo
 /** Auto-copy the bundled lightweight Moonweel Live Bridge Fabric mod so F8 tweaks apply instantaneously in-game. */
 function ensureMoonweelBridgeMod(instanceDir: string, profile: Profile, log: (line: string) => void): void {
   if ((profile.loader !== 'fabric' && profile.loader !== 'quilt') || !supportsLiveBridge(profile.mcVersion)) {
+    // Clean up bridge jars copied into incompatible profiles by older launcher builds
+    removeBridgeJars(instanceDir);
     return;
   }
   const candidates = [
@@ -788,23 +806,55 @@ async function downloadFile(task: DownloadTask): Promise<void> {
 
   let lastErr: unknown;
   for (let attempt = 1; attempt <= 3; attempt++) {
+    // Idle timeout (resets on every chunk) instead of a fixed 45 s for the whole body:
+    // slow connections can finish large files (client.jar ~30 MB), dead connections still abort.
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 45000);
+    const IDLE_MS = 30000;
+    let timer: NodeJS.Timeout = setTimeout(() => ctrl.abort(), IDLE_MS);
+    const bump = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => ctrl.abort(), IDLE_MS);
+    };
     try {
       const res = await fetch(task.url, { headers: { 'User-Agent': USER_AGENT }, signal: ctrl.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (task.sha1) {
-        const actual = crypto.createHash('sha1').update(buf).digest('hex');
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const hash = task.sha1 ? crypto.createHash('sha1') : null;
+      const out = fs.createWriteStream(part);
+      let writeErr: unknown = null;
+      out.on('error', (e) => {
+        writeErr = e;
+        ctrl.abort();
+      });
+      try {
+        const reader = (res.body as any).getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bump();
+          const chunk = Buffer.from(value);
+          hash?.update(chunk);
+          if (!out.write(chunk)) {
+            await new Promise<void>((resolve) => {
+              out.once('drain', () => resolve());
+              out.once('error', () => resolve());
+            });
+          }
+          if (writeErr) throw writeErr;
+        }
+      } finally {
+        await new Promise<void>((resolve) => out.end(() => resolve()));
+      }
+      if (writeErr) throw writeErr;
+      if (hash && task.sha1) {
+        const actual = hash.digest('hex');
         if (actual.toLowerCase() !== task.sha1.toLowerCase()) {
           throw new Error(`SHA-1 uyuşmazlığı (${path.basename(task.dest)})`);
         }
       }
-      fs.writeFileSync(part, buf);
       fs.renameSync(part, task.dest);
       return;
     } catch (err) {
-      lastErr = err;
+      lastErr = ctrl.signal.aborted ? new Error('bağlantı 30 sn boyunca durdu (zaman aşımı)') : err;
       try {
         if (fs.existsSync(part)) fs.unlinkSync(part);
       } catch {}
@@ -969,7 +1019,10 @@ async function resolveBaseVersionJson(profile: Profile): Promise<any> {
   fs.mkdirSync(baseDir, { recursive: true });
 
   if (fs.existsSync(basePath)) {
-    return JSON.parse(fs.readFileSync(basePath, 'utf8'));
+    const cached = readJsonSafe(basePath);
+    if (cached && cached.id) return cached;
+    // Truncated/corrupt cache would break every launch: drop it and fetch a fresh copy
+    try { fs.unlinkSync(basePath); } catch {}
   }
   const manifest: any = await fetchJson(MOJANG_MANIFEST, 12000);
   const entry = (manifest.versions || []).find((v: any) => v.id === profile.mcVersion);
@@ -977,7 +1030,7 @@ async function resolveBaseVersionJson(profile: Profile): Promise<any> {
     throw new Error(`Minecraft ${profile.mcVersion} sürümü Mojang listesinde bulunamadı.`);
   }
   const baseJson = await fetchJson(entry.url, 15000);
-  fs.writeFileSync(basePath, JSON.stringify(baseJson), 'utf8');
+  writeFileAtomic(basePath, JSON.stringify(baseJson));
   return baseJson;
 }
 
@@ -1017,15 +1070,14 @@ async function resolveLoaderOverlay(
     const dir = path.join(versionsDir, versionId);
     const jsonPath = path.join(dir, `${versionId}.json`);
     fs.mkdirSync(dir, { recursive: true });
-    let loaderJson: any;
-    if (fs.existsSync(jsonPath)) {
-      loaderJson = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
-    } else {
+    let loaderJson: any = fs.existsSync(jsonPath) ? readJsonSafe(jsonPath) : null;
+    if (!loaderJson || !loaderJson.id) {
+      try { if (fs.existsSync(jsonPath)) fs.unlinkSync(jsonPath); } catch {}
       loaderJson = await fetchJson(
         `${metaBase}/versions/loader/${encodeURIComponent(profile.mcVersion)}/${encodeURIComponent(loaderVer)}/profile/json`,
         15000
       );
-      fs.writeFileSync(jsonPath, JSON.stringify(loaderJson), 'utf8');
+      writeFileAtomic(jsonPath, JSON.stringify(loaderJson));
     }
     return { versionId, loaderJson, defaultMaven };
   }
@@ -1046,6 +1098,10 @@ async function resolveLoaderOverlay(
 
     const versionId = isNeo ? `neoforge-${loaderVer}` : `${profile.mcVersion}-forge-${loaderVer}`;
     const jsonPath = path.join(versionsDir, versionId, `${versionId}.json`);
+    if (fs.existsSync(jsonPath) && !readJsonSafe(jsonPath)) {
+      // Corrupt installer output: remove so the headless installer runs again
+      try { fs.unlinkSync(jsonPath); } catch {}
+    }
     if (!fs.existsSync(jsonPath)) {
       const dataRoot = getDataRoot();
       const cacheDir = path.join(dataRoot, 'installers');
@@ -1840,6 +1896,19 @@ export async function launchProfile(
           `[Moonweel] Oyun kapatıldı (çıkış kodu: ${code ?? 0}, süre: ${Math.max(1, Math.round(elapsedSec / 60))} dk).`,
           code && code !== 0 ? 'warn' : 'info'
         );
+      }
+      // If the game crashed quickly after launch, clear verification stamps so the next launch
+      // automatically re-checks and repairs any missing/corrupt libraries or assets.
+      if ((errMsg || (code !== null && code !== 0)) && elapsedSec <= 30) {
+        try {
+          const stampDir = path.join(getSharedVersionsDir(), versionId);
+          for (const f of fs.readdirSync(stampDir)) {
+            if (f.startsWith('.mw-') && f.endsWith('-ok')) {
+              try { fs.unlinkSync(path.join(stampDir, f)); } catch {}
+            }
+          }
+          pushLog(cb, profileId, '[Moonweel] Oyun erken kapandı — bir sonraki açılışta kütüphane ve dosyalar otomatik doğrulanıp onarılacak.', 'warn');
+        } catch {}
       }
       cb.onStateChange();
       if (cfg.settings.closeOnLaunch && onWindowShow) onWindowShow();

@@ -15,6 +15,7 @@ namespace MoonweelUpdater
         private static string _logPath = "";
         private static Form _form;
         private static Label _statusLabel;
+        private static Mutex _singleInstance;
 
         [STAThread]
         private static int Main(string[] args)
@@ -26,6 +27,15 @@ namespace MoonweelUpdater
 
             _logPath = Path.Combine(baseDir, "updater.log");
             string readyPath = Path.Combine(baseDir, "updater.ready");
+
+            // Only one helper may ever run the install: two helpers racing NSIS corrupt the installation.
+            bool createdNew = false;
+            try { _singleInstance = new Mutex(true, "Local\\MoonweelLauncherUpdater", out createdNew); } catch { createdNew = true; }
+            if (!createdNew)
+            {
+                Log("Another updater instance is already running; this duplicate exits.");
+                return 0;
+            }
 
             // Write handshake flag IMMEDIATELY so Electron knows we launched safely outside its shutdown path.
             try { File.WriteAllText(readyPath, Process.GetCurrentProcess().Id.ToString(), Encoding.UTF8); } catch { }
@@ -49,6 +59,7 @@ namespace MoonweelUpdater
             }
 
             string installer = ReadJsonString(raw, "installerPath");
+            _expectedSha256 = (ReadJsonString(raw, "installerSha256") ?? "").Trim().ToLowerInvariant();
             string sourceInstallDir = ReadJsonString(raw, "sourceInstallDir");
             string installDir = ReadJsonString(raw, "installDir");
             string relaunchExe = ReadJsonString(raw, "relaunchExe");
@@ -220,15 +231,29 @@ namespace MoonweelUpdater
             {
                 Log("ERROR: installer missing: " + installer);
                 ShowErrorIfInteractive(silentUi, "Güncelleme kurulum dosyası bulunamadı.\nLütfen launcher içinden güncellemeyi tekrar indirin.");
+                FailAndRecover(markerPath, toVer, 4, relaunch, relaunchExe, installDir, readyPath, customReady);
                 return 4;
+            }
+
+            // Re-verify the package right before running it (the updates folder is user-writable).
+            if (!string.IsNullOrEmpty(_expectedSha256))
+            {
+                string actual = Sha256OfFile(installer);
+                if (!string.Equals(actual, _expectedSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    Log("ERROR: installer sha256 mismatch (actual=" + actual + "). Refusing install.");
+                    SafeDelete(installer);
+                    ShowErrorIfInteractive(silentUi, "Güncelleme paketi doğrulanamadı ve silindi.\nLauncher yeniden indirip tekrar deneyecek.");
+                    FailAndRecover(markerPath, toVer, 6, relaunch, relaunchExe, installDir, readyPath, customReady);
+                    return 6;
+                }
             }
 
             var vm = Regex.Match(Path.GetFileName(installer) ?? "", @"^MoonweelLauncher-Setup-(\d+\.\d+\.\d+)\.exe$", RegexOptions.IgnoreCase);
             if (vm.Success && !string.IsNullOrEmpty(toVer) && !string.Equals(vm.Groups[1].Value, toVer.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 Log("ERROR: installer version mismatch (file=" + vm.Groups[1].Value + ", expected=" + toVer + "). Refusing install.");
-                SafeDelete(readyPath);
-                if (!string.IsNullOrEmpty(customReady)) SafeDelete(customReady);
+                FailAndRecover(markerPath, toVer, 5, relaunch, relaunchExe, installDir, readyPath, customReady);
                 return 5;
             }
 
@@ -373,7 +398,73 @@ namespace MoonweelUpdater
                     ShowErrorIfInteractive(silentUi, "Güncelleme başlatılamadı (antivirüs veya izin engeli olabilir):\n" + ex.Message + "\n\nKurulum dosyası: " + installer);
                 }
             }
+            FailAndRecover(markerPath, toVer, exitCode == 0 ? 1 : exitCode, relaunch, relaunchExe, installDir, readyPath, customReady);
             return 1;
+        }
+
+        private static string _expectedSha256 = "";
+
+        private static string Sha256OfFile(string path)
+        {
+            try
+            {
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                using (var fs = File.OpenRead(path))
+                {
+                    var hash = sha.ComputeHash(fs);
+                    var sb = new StringBuilder(hash.Length * 2);
+                    foreach (var b in hash) sb.Append(b.ToString("x2"));
+                    return sb.ToString();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("SHA-256 read error: " + ex.Message);
+                return "";
+            }
+        }
+
+        /// <summary>
+        /// Every failed install must leave the user with a working launcher: write a failure marker
+        /// (so the launcher shows the error and stops silent re-tries of this version) and reopen the
+        /// existing launcher if it is still there.
+        /// </summary>
+        private static void FailAndRecover(string markerPath, string toVer, int code, bool relaunch, string relaunchExe, string installDir, string readyPath, string customReady)
+        {
+            SafeDelete(readyPath);
+            if (!string.IsNullOrEmpty(customReady)) SafeDelete(customReady);
+            try
+            {
+                string dir = !string.IsNullOrEmpty(markerPath) ? Path.GetDirectoryName(markerPath) : AppDomain.CurrentDomain.BaseDirectory;
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    long tsMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    string json = "{\"to\":\"" + EscapeJson(toVer) + "\",\"code\":" + code + ",\"ts\":" + tsMs + "}";
+                    File.WriteAllText(Path.Combine(dir, "update-failed.json"), json, new UTF8Encoding(false));
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Failure marker write warning: " + ex.Message);
+            }
+
+            if (relaunch && !string.IsNullOrEmpty(relaunchExe) && File.Exists(relaunchExe))
+            {
+                try
+                {
+                    Log("Reopening existing launcher after failed update (code=" + code + ").");
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = relaunchExe,
+                        WorkingDirectory = installDir ?? "",
+                        UseShellExecute = true
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Log("Recovery relaunch error: " + ex.Message);
+                }
+            }
         }
 
         private static int RunNsisSilent(string installer, string argLine, bool elevate)

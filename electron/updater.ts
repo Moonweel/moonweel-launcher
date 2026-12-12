@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { app, shell } from 'electron';
@@ -97,6 +97,7 @@ function sha256File(filePath: string): Promise<string> {
 
 export async function checkForUpdates(opts: { autoDownload?: boolean; silent?: boolean; timeoutMs?: number; allowDuringInstall?: boolean } = {}): Promise<UpdateState> {
   if (downloadInFlight || (installInFlight && !opts.allowDuringInstall)) return getUpdateState();
+  const before: UpdateState = { ...state };
   if (!opts.silent) {
     state = { ...state, phase: 'checking', error: '' };
     notify();
@@ -105,6 +106,10 @@ export async function checkForUpdates(opts: { autoDownload?: boolean; silent?: b
     const res = await fetchServerStatus(opts.timeoutMs || 7000);
     if (installInFlight && !opts.allowDuringInstall) return getUpdateState();
     const rel = res?.release;
+    if (!res || res.ok === false || rel?.offline || !rel?.version) {
+      // Server unreachable: never report "up to date" and never drop an already prepared update
+      throw new Error('Güncelleme sunucusuna ulaşılamadı. İnternet bağlantını kontrol et.');
+    }
     const win = rel?.windows;
     const latest = String(rel?.version || APP_VERSION).trim();
     const notes = String(rel?.notes || '').trim();
@@ -195,7 +200,12 @@ export async function checkForUpdates(opts: { autoDownload?: boolean; silent?: b
     notify();
     return getUpdateState();
   } catch (err: any) {
-    if (!opts.silent) {
+    // Keep a prepared/visible update intact when a re-check fails (e.g. offline)
+    const keepPhase = before.phase === 'ready' || before.phase === 'available';
+    if (keepPhase && (before.phase !== 'ready' || (before.downloadedPath && fs.existsSync(before.downloadedPath)))) {
+      state = { ...before };
+      notify();
+    } else if (!opts.silent) {
       state = {
         ...state,
         phase: 'error',
@@ -231,28 +241,51 @@ export async function downloadUpdate(): Promise<UpdateState> {
       }
     }
 
-    const res = await fetch(state.downloadUrl, {
-      headers: { 'User-Agent': `MoonweelLauncher/${APP_VERSION}` },
-      redirect: 'follow'
-    });
-    if (!res.ok || !res.body) {
-      throw new Error(`Güncelleme indirilemedi (HTTP ${res.status}).`);
-    }
-    const total = Number(res.headers.get('content-length') || state.sizeBytes || 0);
-    let received = 0;
-    let lastEmit = 0;
-    const nodeStream = Readable.fromWeb(res.body as any);
-    nodeStream.on('data', (chunk: Buffer) => {
-      received += chunk.length;
-      const now = Date.now();
-      if (total > 0 && now - lastEmit >= 200) {
-        lastEmit = now;
-        const pct = Math.min(98, Math.max(1, Math.round((received / total) * 98)));
-        state = { ...state, percent: pct };
-        notify();
+    // Abort if the connection stalls (no bytes for 30 s) or the whole download exceeds 20 min,
+    // so a dead connection can never leave the updater stuck at "downloading x%" forever.
+    const ctrl = new AbortController();
+    const IDLE_MS = 30_000;
+    const OVERALL_MS = 20 * 60_000;
+    let idleTimer: NodeJS.Timeout | null = setTimeout(() => ctrl.abort(), IDLE_MS);
+    const overallTimer = setTimeout(() => ctrl.abort(), OVERALL_MS);
+    const bumpIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => ctrl.abort(), IDLE_MS);
+    };
+    try {
+      const res = await fetch(state.downloadUrl, {
+        headers: { 'User-Agent': `MoonweelLauncher/${APP_VERSION}` },
+        redirect: 'follow',
+        signal: ctrl.signal
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`Güncelleme indirilemedi (HTTP ${res.status}).`);
       }
-    });
-    await pipeline(nodeStream, fs.createWriteStream(partPath));
+      const total = Number(res.headers.get('content-length') || state.sizeBytes || 0);
+      let received = 0;
+      let lastEmit = 0;
+      const nodeStream = Readable.fromWeb(res.body as any);
+      nodeStream.on('data', (chunk: Buffer) => {
+        bumpIdle();
+        received += chunk.length;
+        const now = Date.now();
+        if (total > 0 && now - lastEmit >= 200) {
+          lastEmit = now;
+          const pct = Math.min(98, Math.max(1, Math.round((received / total) * 98)));
+          state = { ...state, percent: pct };
+          notify();
+        }
+      });
+      await pipeline(nodeStream, fs.createWriteStream(partPath));
+    } catch (e: any) {
+      if (ctrl.signal.aborted) {
+        throw new Error('Güncelleme indirmesi zaman aşımına uğradı (bağlantı durdu). Tekrar denenecek.');
+      }
+      throw e;
+    } finally {
+      if (idleTimer) clearTimeout(idleTimer);
+      clearTimeout(overallTimer);
+    }
 
     if (state.sizeBytes > 0) {
       const actualSize = fs.statSync(partPath).size;
@@ -348,6 +381,50 @@ async function waitForFile(filePath: string, timeoutMs: number): Promise<boolean
   return fs.existsSync(filePath);
 }
 
+function isProcessRunning(imageName: string): boolean {
+  if (process.platform !== 'win32') return false;
+  try {
+    const out = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${imageName}`, '/NH', '/FO', 'CSV'], {
+      encoding: 'utf8',
+      timeout: 3000,
+      windowsHide: true
+    });
+    return out.toLowerCase().includes(imageName.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export interface UpdateFailureInfo {
+  to: string;
+  code: number;
+  ts: number;
+}
+
+/** Reads (and clears) the marker the native helper writes when an install attempt fails. */
+export function consumeUpdateFailedInfo(): UpdateFailureInfo | null {
+  try {
+    const p = path.join(getUpdatesDir(), 'update-failed.json');
+    if (!fs.existsSync(p)) return null;
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    try { fs.unlinkSync(p); } catch {}
+    if (raw && typeof raw.to === 'string') {
+      const info = { to: String(raw.to), code: Number(raw.code || 0), ts: Number(raw.ts || Date.now()) };
+      lastFailure = info;
+      return info;
+    }
+  } catch {}
+  return null;
+}
+
+let lastFailure: UpdateFailureInfo | null = null;
+
+/** True when this exact version failed to install recently, so quit-time silent installs don't loop. */
+export function recentlyFailedToInstall(version: string): boolean {
+  if (!lastFailure) return false;
+  return lastFailure.to === version && Date.now() - lastFailure.ts < 6 * 60 * 60 * 1000;
+}
+
 export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBeforeExit?: () => void } = {}): Promise<{ ok: boolean; error?: string }> {
   const relaunch = opts.relaunch !== false;
   if (installInFlight) {
@@ -396,6 +473,11 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
     const targetVersion = state.latestVersion;
     const targetSha = state.sha256;
 
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      // The cached package was replaced on the server during the re-check: fetch it fresh instead of crashing with ENOENT
+      checkForUpdates({ autoDownload: true, silent: true, allowDuringInstall: true }).catch(() => {});
+      return { ok: false, error: 'Güncelleme paketi yenilendi; en son sürüm indiriliyor, birazdan tekrar dene.' };
+    }
     const fileVer = extractInstallerVersion(path.basename(targetPath));
     if (fileVer && compareSemver(fileVer, targetVersion) !== 0) {
       return { ok: false, error: `Güncelleme paketi sürümü uyuşmuyor (paket v${fileVer}, hedef v${targetVersion}).` };
@@ -449,6 +531,7 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
 
     const jobPayload = {
       installerPath: targetPath,
+      installerSha256: targetSha,
       sourceInstallDir,
       installDir,
       relaunchExe,
@@ -471,12 +554,17 @@ export async function installDownloadedUpdate(opts: { relaunch?: boolean; onBefo
 
     let booted = await waitForFile(readyFlagPath, 4200);
     // Launch strategy 2: ShellExecute via Electron shell.openPath
-    if (!booted) {
+    // (only if the first helper is not merely slow to start, e.g. antivirus scanning it; two helpers
+    // running the same job would fight over the NSIS install and corrupt it)
+    if (!booted && !isProcessRunning(stagedUpdaterName)) {
       try { await shell.openPath(stagedUpdater); } catch {}
       booted = await waitForFile(readyFlagPath, 2600);
     }
+    if (!booted && isProcessRunning(stagedUpdaterName)) {
+      booted = await waitForFile(readyFlagPath, 8000);
+    }
     // Launch strategy 3: Direct detached spawn (works on Windows systems with custom Explorer policies)
-    if (!booted) {
+    if (!booted && !isProcessRunning(stagedUpdaterName)) {
       try {
         const direct = spawn(stagedUpdater, [jobPath], { detached: true, stdio: 'ignore', windowsHide: false });
         direct.unref();
