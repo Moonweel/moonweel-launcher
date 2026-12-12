@@ -2,11 +2,13 @@
   "required": false,
   "minVersion": "0.8",
   "package": "net.moonweel.bridge.mixin",
+  "plugin": "net.moonweel.bridge.mixin.MoonweelMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
     "PlayerListHudMixin",
     "PlayerEntityRendererMixin",
-    "GameRendererMixin"
+    "GameRendererMixin",
+    "SkyboxifyUvMixin"
   ],
   "injectors": {
     "defaultRequire": 0

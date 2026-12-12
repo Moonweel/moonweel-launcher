@@ -1,6 +1,6 @@
 {
   "name": "moonweel-launcher",
-  "version": "3.0.7",
+  "version": "3.0.8",
   "description": "Moonweel Client v3.0 — Minecraft içi Native PvP Client & HUD Editörü, gerçek F11 tam ekran FPS motoru, 3D Skin Stüdyosu ve 1x Amethyst Key ödülü.",
   "author": "Moonweel Network",
   "license": "GPL-3.0-or-later",
@@ -67,8 +67,8 @@
         "to": "icon.png"
       },
       {
-        "from": "build/moonweel-bridge-2.4.0.jar",
-        "to": "moonweel-bridge-2.4.0.jar"
+        "from": "build/moonweel-bridge-2.5.0.jar",
+        "to": "moonweel-bridge-2.5.0.jar"
       },
       {
         "from": "build/moonweel-media.exe",

@@ -33,7 +33,7 @@ import { JavaInfo, detectExactOrCompatibleJavaAsync, installTemurinJava } from '
 import { installModrinthProject } from './modrinth';
 import { deduplicateFpsConfig, syncActiveSkyPackIfOutdated } from '../gameTweaks';
 
-const BRIDGE_JAR_NAME = 'moonweel-bridge-2.4.0.jar';
+const BRIDGE_JAR_NAME = 'moonweel-bridge-2.5.0.jar';
 
 function supportsLiveBridge(mcVersion: string): boolean {
   const parts = mcVersion.split('.').map((x) => parseInt(x, 10) || 0);
@@ -497,7 +497,7 @@ export function applyUltraFpsModConfigs(instanceDir: string): void {
     if (fs.existsSync(ecPath)) {
       backupOnce(ecPath);
       const ec = JSON.parse(fs.readFileSync(ecPath, 'utf8').replace(/^\uFEFF/, ''));
-      ec.tracingDistance = 64;
+      ec.tracingDistance = 48;
       ec.sleepDelay = 5;
       ec.tickCulling = true;
       ec.skipBlockEntityCulling = false;
@@ -1485,14 +1485,91 @@ export async function launchProfile(
     healDynamicFpsConfig(instanceDir);
     if (cfg.settings.fpsPreset === 'ultra') {
       try {
-        const boostMarker = path.join(instanceDir, 'config', '.mw-fps-boost-v305');
+        const boostMarker = path.join(instanceDir, 'config', '.mw-fps-boost-v308');
         if (!fs.existsSync(boostMarker)) {
           applyUltraFpsModConfigs(instanceDir);
+          // Safely unlock FPS-killing defaults (V-Sync, FPS cap, clouds, shadows, AO, mipmaps, huge render distance)
+          // on existing options.txt without touching keybinds, FOV, sensitivity, volume, language, or resource packs.
+          const optP = path.join(instanceDir, 'options.txt');
+          if (fs.existsSync(optP)) {
+            const bakP = path.join(instanceDir, 'options.txt.pre-v308-fps.bak');
+            const rawOpt = fs.readFileSync(optP, 'utf8').replace(/^\uFEFF/, '');
+            if (!fs.existsSync(bakP)) fs.writeFileSync(bakP, rawOpt, 'utf8');
+            const map = new Map<string, string>();
+            const order: string[] = [];
+            for (const line of rawOpt.split(/\r?\n/)) {
+              const idx = line.indexOf(':');
+              if (idx > 0) {
+                const k = line.slice(0, idx);
+                if (!map.has(k)) order.push(k);
+                map.set(k, line.slice(idx + 1));
+              }
+            }
+            const setOpt = (k: string, v: string) => {
+              if (!map.has(k)) order.push(k);
+              map.set(k, v);
+            };
+            setOpt('enableVsync', 'false');
+            setOpt('maxFps', '260');
+            setOpt('mipmapLevels', '0');
+            setOpt('entityShadows', 'false');
+            setOpt('vignette', 'false');
+            setOpt('renderClouds', '"false"');
+            setOpt('ao', 'false');
+            setOpt('biomeBlendRadius', '0');
+            setOpt('improvedTransparency', 'false');
+            setOpt('cutoutLeaves', 'false');
+            setOpt('chunkSectionFadeInTime', '0.0');
+            setOpt('menuBackgroundBlurriness', '0');
+            setOpt('prioritizeChunkUpdates', '0');
+            setOpt('syncChunkWrites', 'false');
+            if (map.has('graphicsMode')) setOpt('graphicsMode', '0');
+            const rd = parseInt(map.get('renderDistance') || '0', 10);
+            if (rd > 10) setOpt('renderDistance', '8');
+            const sd = parseInt(map.get('simulationDistance') || '0', 10);
+            if (sd > 8) setOpt('simulationDistance', '6');
+            const ed = parseFloat(map.get('entityDistanceScaling') || '0');
+            if (ed > 0.75) setOpt('entityDistanceScaling', '0.5');
+            fs.writeFileSync(optP, order.map((k) => `${k}:${map.get(k)}`).join('\n') + '\n', 'utf8');
+          }
           fs.mkdirSync(path.join(instanceDir, 'config'), { recursive: true });
           fs.writeFileSync(boostMarker, new Date().toISOString() + '\n', 'utf8');
-          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru (Sodium paralel chunk / DynamicFPS / ImmediatelyFast / Culling) uygulandı.');
+          pushLog(cb, profileId, '[Moonweel] Ultra FPS motoru v3.0.8 (V-Sync/FPS kilidi kapalı · Sodium paralel chunk · EntityCulling · ImmediatelyFast · Mipmap 0) uygulandı.');
         }
       } catch {}
+    }
+    // Non-blocking background install of core zero-conflict 1.21.11 FPS mods (ScalableLux + Fast-IP-Ping) if not installed or disabled
+    if (profile.loader === 'fabric' && profile.mcVersion === '1.21.11') {
+      const coreFpsMarker = path.join(instanceDir, 'config', '.mw-core-fps-mods-v308');
+      if (!fs.existsSync(coreFpsMarker)) {
+        (async () => {
+          try {
+            const modsDir = path.join(instanceDir, 'mods');
+            const existing = fs.existsSync(modsDir) ? fs.readdirSync(modsDir).map((f) => f.toLowerCase()) : [];
+            const wanted = [
+              { slug: 'scalablelux', match: 'scalablelux' },
+              { slug: 'fast-ip-ping', match: 'fast-ip-ping' }
+            ];
+            for (const w of wanted) {
+              if (existing.some((f) => f.includes(w.match))) continue;
+              await Promise.race([
+                installModrinthProject({
+                  projectIdOrSlug: w.slug,
+                  projectType: 'mod',
+                  instanceDir,
+                  mcVersion: profile.mcVersion,
+                  loader: profile.loader,
+                  crossMinor: false,
+                  blacklist
+                }),
+                new Promise<null>((r) => setTimeout(() => r(null), 9000))
+              ]);
+            }
+            fs.mkdirSync(path.join(instanceDir, 'config'), { recursive: true });
+            fs.writeFileSync(coreFpsMarker, new Date().toISOString() + '\n', 'utf8');
+          } catch {}
+        })().catch(() => {});
+      }
     }
     // Never block spawning javaw.exe on sky pack network/SHA checks — refresh in background for next reload
     syncActiveSkyPackIfOutdated(instanceDir, APP_VERSION).catch(() => null);
@@ -1596,6 +1673,7 @@ export async function launchProfile(
       `-Xms${preallocXms}M`,
       `-Xmx${memMb}M`,
       '-Djava.net.preferIPv4Stack=true',
+      '-Dorg.lwjgl.util.NoChecks=true',
       '-Duser.language=en',
       '-Duser.country=US',
       '-Dminecraft.launcher.brand=moonweel',
