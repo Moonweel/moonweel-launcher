@@ -1109,6 +1109,17 @@ pub async fn fetch_sky_catalog_json(app_version: &str, force: bool) -> Result<Ve
 /// TS `applyCustomSkyPack(instanceDir, skyId, appVersion)`. `sky_id` None/empty clears the sky.
 /// Returns `{tweaks, cleared, fromCache, filename, skyName, skyboxifyInstalled, downloadedFilenames}`.
 pub async fn apply_custom_sky_pack(dir: &Path, sky_id: Option<&str>, app_version: &str) -> Result<Value> {
+    apply_custom_sky_pack_opts(dir, sky_id, app_version, true).await
+}
+
+/// Same as `apply_custom_sky_pack`, with optional suppression of `moonweel-live.json` trigger
+/// (used when the in-game Bridge already applied the local sky pack directly in 0 ms).
+pub async fn apply_custom_sky_pack_opts(
+    dir: &Path,
+    sky_id: Option<&str>,
+    app_version: &str,
+    trigger_live_reload: bool,
+) -> Result<Value> {
     let cfg = dir.join("config");
     std::fs::create_dir_all(&cfg)?;
     let rp_dir = dir.join("resourcepacks");
@@ -1136,10 +1147,12 @@ pub async fn apply_custom_sky_pack(dir: &Path, sky_id: Option<&str>, app_version
                 sb.insert("renderSunMoon".into(), Value::Bool(true));
                 write_json_pretty(&sb_path, &sb, false)?;
             }
-            let _ = try_write_live_bridge_patch(
-                dir,
-                &json!({ "applySky": true, "skyPack": "", "skyboxifySunMoon": true }),
-            );
+            if trigger_live_reload {
+                let _ = try_write_live_bridge_patch(
+                    dir,
+                    &json!({ "applySky": true, "skyPack": "", "skyboxifySunMoon": true }),
+                );
+            }
             return Ok(json!({
                 "tweaks": read_game_tweaks(dir),
                 "cleared": true,
@@ -1154,10 +1167,16 @@ pub async fn apply_custom_sky_pack(dir: &Path, sky_id: Option<&str>, app_version
     };
 
     let catalog = try_fetch_sky_catalog(app_version, false).await?;
-    let entry = catalog
-        .into_iter()
-        .find(|s| s.id == sky_id)
-        .ok_or_else(|| anyhow!("Seçilen gökyüzü paketi katalogda bulunamadı."))?;
+    let entry = match catalog.into_iter().find(|s| s.id == sky_id) {
+        Some(e) => e,
+        None => {
+            let fresh = try_fetch_sky_catalog(app_version, true).await?;
+            fresh
+                .into_iter()
+                .find(|s| s.id == sky_id)
+                .ok_or_else(|| anyhow!("Seçilen gökyüzü paketi katalogda bulunamadı."))?
+        }
+    };
 
     let dst = rp_dir.join(&entry.filename);
     let disabled = PathBuf::from(format!("{}.disabled", dst.display()));
@@ -1200,10 +1219,12 @@ pub async fn apply_custom_sky_pack(dir: &Path, sky_id: Option<&str>, app_version
     }
     write_options_map(&opt_path, &parsed)?;
 
-    // Sodium Extra sky rendering ON
+    // Sodium Extra sky rendering + sky colors ON
     let se_path = cfg.join("sodium-extra-options.json");
     let mut se = read_json_obj(&se_path);
-    obj_entry(&mut se, "detail_settings").insert("sky".into(), Value::Bool(true));
+    let det = obj_entry(&mut se, "detail_settings");
+    det.insert("sky".into(), Value::Bool(true));
+    det.insert("sky_colors".into(), Value::Bool(true));
     write_json_pretty(&se_path, &se, false)?;
 
     // Skyboxify: smooth custom cubemap, suppress vanilla square sun/moon overlap
@@ -1220,16 +1241,19 @@ pub async fn apply_custom_sky_pack(dir: &Path, sky_id: Option<&str>, app_version
     }
     write_json_pretty(&sb_path, &sb, false)?;
 
-    let _ = try_write_live_bridge_patch(
-        dir,
-        &json!({
-            "applySky": true,
-            "skyPack": entry.filename,
-            "sky": true,
-            "skyboxifySmooth": true,
-            "skyboxifySunMoon": false
-        }),
-    );
+    if trigger_live_reload {
+        let _ = try_write_live_bridge_patch(
+            dir,
+            &json!({
+                "applySky": true,
+                "skyPack": entry.filename,
+                "sky": true,
+                "skyColors": true,
+                "skyboxifySmooth": true,
+                "skyboxifySunMoon": false
+            }),
+        );
+    }
 
     Ok(json!({
         "tweaks": read_game_tweaks(dir),

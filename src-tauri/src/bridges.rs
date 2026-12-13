@@ -13,11 +13,12 @@ use mw_core::paths::instance_dir;
 use mw_core::store::{self, ensure_instance_structure};
 use mw_core::util::{http, open_path, write_file_atomic};
 use mw_core::{now_ms, now_secs, APP_VERSION};
+use mw_mc::modrinth::install_modrinth_project;
 use mw_services::lyrics::fetch_synced_lyrics;
 use mw_services::media::{get_media_state, run_media_command, shutdown_media_controller};
 use mw_tweaks::game_tweaks::{
-    apply_custom_sky_pack, has_native_bridge_overlay, has_native_client_menu, read_game_tweaks,
-    try_fetch_sky_catalog,
+    apply_custom_sky_pack_opts, has_native_bridge_overlay, has_native_client_menu, is_bridge_live,
+    is_skyboxify_installed, read_game_tweaks, try_fetch_sky_catalog,
 };
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -889,9 +890,9 @@ pub fn sync_native_sky_bridge_all(force_catalog: bool) {
     if is_capture_mode() {
         return;
     }
-    let dirs: HashSet<PathBuf> = running_instances_parsed()
+    let dirs: HashSet<PathBuf> = collect_active_action_profiles()
         .into_iter()
-        .map(|r| instance_dir(&r.profile_id))
+        .map(|(_, d)| d)
         .collect();
     for dir in dirs {
         tauri::async_runtime::spawn(async move {
@@ -904,12 +905,35 @@ pub fn sync_native_sky_bridge_all(force_catalog: bool) {
 // Native client actions & chat outbox drain
 // -----------------------------------------------------------------------------
 
+fn collect_active_action_profiles() -> Vec<(String, PathBuf)> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    for r in running_instances_parsed() {
+        if seen.insert(r.profile_id.clone()) {
+            out.push((r.profile_id.clone(), instance_dir(&r.profile_id)));
+        }
+    }
+    // Also attach to any profile whose Fabric bridge is actively heartbeating (survives launcher restarts!)
+    let cfg = store::snapshot();
+    for p in &cfg.profiles {
+        if seen.contains(&p.id) {
+            continue;
+        }
+        let dir = instance_dir(&p.id);
+        if is_bridge_live(&dir) {
+            seen.insert(p.id.clone());
+            out.push((p.id.clone(), dir));
+        }
+    }
+    out
+}
+
 pub async fn drain_native_client_actions() {
     if is_capture_mode() {
         return;
     }
-    let running = running_instances_parsed();
-    if running.is_empty() {
+    let targets = collect_active_action_profiles();
+    if targets.is_empty() {
         return;
     }
     {
@@ -920,140 +944,165 @@ pub async fn drain_native_client_actions() {
         st.client_action_busy = true;
     }
 
-    for r in running {
-        let dir = instance_dir(&r.profile_id);
+    for (pid, dir) in targets {
         let act_path = dir.join("config").join("moonweel-client-action.json");
-        if !act_path.exists() {
-            continue;
-        }
-        let raw = match fs::read_to_string(&act_path) {
-            Ok(s) => {
-                let _ = fs::remove_file(&act_path);
-                s
+        // Drain up to 4 back-to-back actions so rapid sky clicks are never dropped
+        for _ in 0..4 {
+            if !act_path.exists() {
+                break;
             }
-            Err(_) => continue,
-        };
-        if raw.trim().is_empty() {
-            continue;
-        }
-        let Ok(act) = serde_json::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let act_type = act.get("type").and_then(Value::as_str).unwrap_or("");
-        match act_type {
-            "applySky" => {
-                let sky_id = act
-                    .get("skyId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let opt = if sky_id.is_empty() { None } else { Some(sky_id.as_str()) };
-                if apply_custom_sky_pack(&dir, opt, APP_VERSION).await.is_ok() {
-                    sync_native_sky_bridge_for_dir(dir.clone(), false).await;
+            let raw = match fs::read_to_string(&act_path) {
+                Ok(s) => {
+                    let _ = fs::remove_file(&act_path);
+                    s
                 }
+                Err(_) => break,
+            };
+            if raw.trim().is_empty() {
+                continue;
             }
-            "mediaCommand" => {
-                let cmd = act.get("cmd").and_then(Value::as_str).unwrap_or("");
-                if matches!(cmd, "prev" | "playpause" | "next") {
-                    let want_spot = store::snapshot().settings.music_spotify_only;
-                    let mapped_cmd = if cmd == "playpause" { "toggle" } else { cmd };
-                    let _ = run_media_command(mapped_cmd, &json!({}), want_spot).await;
-                    tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(Duration::from_millis(220)).await;
-                        let ws = store::snapshot().settings.music_spotify_only;
-                        let snap = get_media_state(ws).await;
-                        broadcast_media_update(snap);
-                    });
-                }
-            }
-            "updateSettings" => {
-                if let Some(s) = act.get("settings").and_then(Value::as_object) {
-                    let (touched, media_touched, social_touched) = store::update(|cfg| {
-                        let mut touched = false;
-                        let mut media_t = false;
-                        let mut social_t = false;
-                        let cs = &mut cfg.settings;
-                        if let Some(b) = s.get("musicHudEnabled").and_then(Value::as_bool) {
-                            cs.music_hud_enabled = b;
-                            touched = true;
-                            media_t = true;
-                        }
-                        if let Some(c) = s.get("musicHudCorner").and_then(Value::as_str) {
-                            if matches!(c, "top-right" | "top-left" | "bottom-left" | "bottom-right")
-                            {
-                                cs.music_hud_corner = c.to_string();
-                                touched = true;
-                                media_t = true;
+            let Ok(act) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            let act_type = act.get("type").and_then(Value::as_str).unwrap_or("");
+            match act_type {
+                "applySky" => {
+                    let sky_id = act
+                        .get("skyId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    let only_sync = act.get("onlySync").and_then(Value::as_bool).unwrap_or(false);
+                    let opt = if sky_id.is_empty() { None } else { Some(sky_id.as_str()) };
+                    let mut res = apply_custom_sky_pack_opts(&dir, opt, APP_VERSION, !only_sync).await;
+                    if res.is_err() && opt.is_some() {
+                        let _ = try_fetch_sky_catalog(APP_VERSION, true).await;
+                        res = apply_custom_sky_pack_opts(&dir, opt, APP_VERSION, !only_sync).await;
+                    }
+                    // Auto-install skyboxify if missing on Fabric/Quilt so the sky works on next launch too
+                    if opt.is_some() && !is_skyboxify_installed(&dir) {
+                        if let Some(p) = store::snapshot().profile(&pid).cloned() {
+                            if matches!(p.loader.as_str(), "fabric" | "quilt") {
+                                let bl = api::get_blacklist_fast().await;
+                                let req = json!({
+                                    "projectIdOrSlug": "skyboxify",
+                                    "projectType": "mod",
+                                    "instanceDir": dir.to_string_lossy(),
+                                    "mcVersion": p.mc_version,
+                                    "loader": p.loader,
+                                    "crossMinor": false
+                                });
+                                let _ = install_modrinth_project(&req, &bl).await;
                             }
                         }
-                        if let Some(b) = s.get("musicLyricsEnabled").and_then(Value::as_bool) {
-                            cs.music_lyrics_enabled = b;
-                            touched = true;
-                            media_t = true;
-                        }
-                        if let Some(m) = s.get("musicLyricsMode").and_then(Value::as_str) {
-                            if matches!(m, "3d" | "2d") {
-                                cs.music_lyrics_mode = m.to_string();
-                                touched = true;
-                                media_t = true;
-                            }
-                        }
-                        if let Some(p) = s.get("musicLyricsPosition").and_then(Value::as_str) {
-                            if matches!(p, "side" | "front" | "sky" | "top" | "mid" | "bottom") {
-                                cs.music_lyrics_position = p.to_string();
-                                touched = true;
-                                media_t = true;
-                            }
-                        }
-                        if let Some(o) = s.get("musicLyricsOffsetMs").and_then(Value::as_f64) {
-                            if o.is_finite() {
-                                cs.music_lyrics_offset_ms =
-                                    (o.round() as i64).clamp(-3000, 3000);
-                                touched = true;
-                                media_t = true;
-                            }
-                        }
-                        if let Some(b) = s.get("winterSnowInGame").and_then(Value::as_bool) {
-                            cs.winter_snow_in_game = b;
-                            touched = true;
-                            social_t = true;
-                        }
-                        if let Some(b) = s.get("socialTabBadge").and_then(Value::as_bool) {
-                            cs.social_tab_badge = b;
-                            touched = true;
-                            social_t = true;
-                        }
-                        if let Some(b) = s.get("socialSelfNametag").and_then(Value::as_bool) {
-                            cs.social_self_nametag = b;
-                            touched = true;
-                            social_t = true;
-                        }
-                        if let Some(b) = s.get("socialChatEcho").and_then(Value::as_bool) {
-                            cs.social_chat_echo = b;
-                            touched = true;
-                            social_t = true;
-                        }
-                        (touched, media_t, social_t)
-                    });
-                    if touched {
-                        if media_touched {
-                            sync_native_media_pump();
-                            push_native_media_snapshot(None, true);
-                        }
-                        if social_touched {
-                            write_social_bridge_files(true);
-                        }
-                        emit_state();
+                    }
+                    if res.is_ok() {
+                        sync_native_sky_bridge_for_dir(dir.clone(), false).await;
                     }
                 }
+                "mediaCommand" => {
+                    let cmd = act.get("cmd").and_then(Value::as_str).unwrap_or("");
+                    if matches!(cmd, "prev" | "playpause" | "next") {
+                        let want_spot = store::snapshot().settings.music_spotify_only;
+                        let mapped_cmd = if cmd == "playpause" { "toggle" } else { cmd };
+                        let _ = run_media_command(mapped_cmd, &json!({}), want_spot).await;
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(220)).await;
+                            let ws = store::snapshot().settings.music_spotify_only;
+                            let snap = get_media_state(ws).await;
+                            broadcast_media_update(snap);
+                        });
+                    }
+                }
+                "updateSettings" => {
+                    if let Some(s) = act.get("settings").and_then(Value::as_object) {
+                        let (touched, media_touched, social_touched) = store::update(|cfg| {
+                            let mut touched = false;
+                            let mut media_t = false;
+                            let mut social_t = false;
+                            let cs = &mut cfg.settings;
+                            if let Some(b) = s.get("musicHudEnabled").and_then(Value::as_bool) {
+                                cs.music_hud_enabled = b;
+                                touched = true;
+                                media_t = true;
+                            }
+                            if let Some(c) = s.get("musicHudCorner").and_then(Value::as_str) {
+                                if matches!(c, "top-right" | "top-left" | "bottom-left" | "bottom-right")
+                                {
+                                    cs.music_hud_corner = c.to_string();
+                                    touched = true;
+                                    media_t = true;
+                                }
+                            }
+                            if let Some(b) = s.get("musicLyricsEnabled").and_then(Value::as_bool) {
+                                cs.music_lyrics_enabled = b;
+                                touched = true;
+                                media_t = true;
+                            }
+                            if let Some(m) = s.get("musicLyricsMode").and_then(Value::as_str) {
+                                if matches!(m, "3d" | "2d") {
+                                    cs.music_lyrics_mode = m.to_string();
+                                    touched = true;
+                                    media_t = true;
+                                }
+                            }
+                            if let Some(p) = s.get("musicLyricsPosition").and_then(Value::as_str) {
+                                if matches!(p, "side" | "front" | "sky" | "top" | "mid" | "bottom") {
+                                    cs.music_lyrics_position = p.to_string();
+                                    touched = true;
+                                    media_t = true;
+                                }
+                            }
+                            if let Some(o) = s.get("musicLyricsOffsetMs").and_then(Value::as_f64) {
+                                if o.is_finite() {
+                                    cs.music_lyrics_offset_ms =
+                                        (o.round() as i64).clamp(-3000, 3000);
+                                    touched = true;
+                                    media_t = true;
+                                }
+                            }
+                            if let Some(b) = s.get("winterSnowInGame").and_then(Value::as_bool) {
+                                cs.winter_snow_in_game = b;
+                                touched = true;
+                                social_t = true;
+                            }
+                            if let Some(b) = s.get("socialTabBadge").and_then(Value::as_bool) {
+                                cs.social_tab_badge = b;
+                                touched = true;
+                                social_t = true;
+                            }
+                            if let Some(b) = s.get("socialSelfNametag").and_then(Value::as_bool) {
+                                cs.social_self_nametag = b;
+                                touched = true;
+                                social_t = true;
+                            }
+                            if let Some(b) = s.get("socialChatEcho").and_then(Value::as_bool) {
+                                cs.social_chat_echo = b;
+                                touched = true;
+                                social_t = true;
+                            }
+                            (touched, media_t, social_t)
+                        });
+                        if touched {
+                            if media_touched {
+                                sync_native_media_pump();
+                                push_native_media_snapshot(None, true);
+                            }
+                            if social_touched {
+                                write_social_bridge_files(true);
+                            }
+                            emit_state();
+                        }
+                    }
+                }
+                "openScreenshots" => {
+                    let ss_dir = dir.join("screenshots");
+                    let _ = fs::create_dir_all(&ss_dir);
+                    let _ = open_path(&ss_dir);
+                }
+                _ => {}
             }
-            "openScreenshots" => {
-                let ss_dir = dir.join("screenshots");
-                let _ = fs::create_dir_all(&ss_dir);
-                let _ = open_path(&ss_dir);
-            }
-            _ => {}
         }
     }
 
@@ -1156,7 +1205,8 @@ pub fn sync_social_bridge_pump() {
     if is_capture_mode() {
         return;
     }
-    let has_running = !mw_mc::launcher::get_running_instances().is_empty();
+    let has_running = !mw_mc::launcher::get_running_instances().is_empty()
+        || !collect_active_action_profiles().is_empty();
     let app = app_handle();
     let overlay_visible = app
         .as_ref()

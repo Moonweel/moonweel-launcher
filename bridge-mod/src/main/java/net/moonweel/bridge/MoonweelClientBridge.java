@@ -494,8 +494,14 @@ public final class MoonweelClientBridge {
                 }
             }
             sb.append("}\n");
-            Files.writeString(f, sb.toString(), StandardCharsets.UTF_8,
+            Path tmp = f.resolveSibling(f.getFileName().toString() + ".tmp");
+            Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+            try {
+                Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (Throwable moveErr) {
+                Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (Throwable ignored) {}
     }
 

@@ -710,7 +710,8 @@ pub async fn updater_install(app: &AppHandle) -> Result<Value, String> {
             stop_social_bridge_pump();
             shutdown_media_controller();
             flush_pending_config();
-            app_clone.exit(0);
+            // Do NOT call app_clone.exit(0) here! on_before_exit runs BEFORE update-job.json is written
+            // and BEFORE moonweel-updater.exe spawns; install_downloaded_update exits after handshake.
         })),
     )
     .await;

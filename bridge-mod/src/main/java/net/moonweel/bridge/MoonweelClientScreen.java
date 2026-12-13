@@ -952,6 +952,16 @@ public final class MoonweelClientScreen extends class_437 {
 
         // Top header bar inside Sky tab
         ctx.method_51433(font, "Özel HD Gökyüzü Galerisi", x, y + 3, 0xFFFFFFFF, true);
+        if (!MoonweelBridgeMod.isSkyboxifyLoaded()) {
+            String warn = "Skyboxify için 1 kez yeniden başlat";
+            int ww = font.method_1727(warn);
+            int wx = x + 132;
+            if (wx + ww + 12 < x + w - 140) {
+                MoonweelPvpRuntime.fillRounded(ctx, wx, y, ww + 10, 16, R4, 0x55F59E0B);
+                MoonweelPvpRuntime.drawRoundedBorder(ctx, wx, y, ww + 10, 16, R4, 0xCCFBBF24);
+                ctx.method_51433(font, warn, wx + 5, y + 4, 0xFFFDE68A, false);
+            }
+        }
 
         // Vanilla reset button + pagination pills on right
         int vanW = 68;
@@ -1953,10 +1963,16 @@ public final class MoonweelClientScreen extends class_437 {
         int vanX = cx + cw - vanW - (totalPages > 1 ? 68 : 0);
         if (hit(mx, my, vanX, cy, vanW, 16)) {
             MoonweelClientBridge.setLocalActiveSky("");
+            Map<String, Object> livePatch = new LinkedHashMap<>();
+            livePatch.put("applySky", Boolean.TRUE);
+            livePatch.put("skyPack", "");
+            livePatch.put("skyboxifySunMoon", Boolean.TRUE);
+            MoonweelBridgeMod.applyQuickClientPatch(livePatch);
             Map<String, Object> extra = new LinkedHashMap<>();
             extra.put("skyId", "");
+            extra.put("onlySync", Boolean.TRUE);
             MoonweelClientBridge.sendAction("applySky", extra);
-            toast("Varsayılan gökyüzü uygulanıyor...");
+            toast("Varsayılan gökyüzü uygulandı!");
             return true;
         }
         if (totalPages > 1) {
@@ -1984,10 +2000,32 @@ public final class MoonweelClientScreen extends class_437 {
             int by = gridY + (slot / cols) * (cardH + gapY);
             if (hit(mx, my, bx, by, cardW, cardH)) {
                 MoonweelClientBridge.setLocalActiveSky(item.filename);
-                Map<String, Object> extra = new LinkedHashMap<>();
-                extra.put("skyId", item.id);
-                MoonweelClientBridge.sendAction("applySky", extra);
-                toast(item.name + " gökyüzü uygulanıyor...");
+                boolean hasLocal = MoonweelBridgeMod.hasLocalSkyPack(item.filename);
+                boolean sbLoaded = MoonweelBridgeMod.isSkyboxifyLoaded();
+                if (hasLocal) {
+                    Map<String, Object> livePatch = new LinkedHashMap<>();
+                    livePatch.put("applySky", Boolean.TRUE);
+                    livePatch.put("skyPack", item.filename);
+                    livePatch.put("sky", Boolean.TRUE);
+                    livePatch.put("skyColors", Boolean.TRUE);
+                    livePatch.put("skyboxifySmooth", Boolean.TRUE);
+                    livePatch.put("skyboxifySunMoon", Boolean.FALSE);
+                    MoonweelBridgeMod.applyQuickClientPatch(livePatch);
+                    Map<String, Object> extra = new LinkedHashMap<>();
+                    extra.put("skyId", item.id);
+                    extra.put("onlySync", Boolean.TRUE);
+                    MoonweelClientBridge.sendAction("applySky", extra);
+                    toast(sbLoaded
+                            ? (item.name + " gökyüzü uygulandı!")
+                            : (item.name + " seçildi — Skyboxify için oyunu 1 kez yeniden başlat!"));
+                } else {
+                    Map<String, Object> extra = new LinkedHashMap<>();
+                    extra.put("skyId", item.id);
+                    MoonweelClientBridge.sendAction("applySky", extra);
+                    toast(sbLoaded
+                            ? (item.name + " gökyüzü indiriliyor...")
+                            : (item.name + " + Skyboxify indiriliyor (sonra 1 kez yeniden başlat)..."));
+                }
                 return true;
             }
         }

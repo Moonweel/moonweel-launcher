@@ -29,7 +29,9 @@ use mw_core::store::{
 };
 use mw_core::util::{hidden_tokio_command, http, sha1_hex, write_file_atomic, CREATE_NO_WINDOW};
 use mw_core::{now_ms, APP_VERSION};
-use mw_tweaks::game_tweaks::{deduplicate_fps_config, sync_active_sky_pack_if_outdated};
+use mw_tweaks::game_tweaks::{
+    deduplicate_fps_config, is_skyboxify_installed, sync_active_sky_pack_if_outdated,
+};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use regex::Regex;
@@ -51,7 +53,7 @@ use crate::cheat_scanner::{scan_mods_folder_typed, ModScanResult};
 use crate::java::{detect_exact_or_compatible_java_info, install_temurin_java_typed, JavaInfo};
 use crate::modrinth::install_modrinth_project_typed;
 
-const BRIDGE_JAR_NAME: &str = "moonweel-bridge-3.0.7.jar";
+const BRIDGE_JAR_NAME: &str = "moonweel-bridge-3.0.8.jar";
 // The bridge jar is compiled against Minecraft 1.21.11 intermediary names (new render pipeline,
 // input records, Matrix3x2f GUI stack). Loading it on any other version crashes vanilla screens.
 const BRIDGE_MC_VERSION: &str = "1.21.11";
@@ -2699,6 +2701,44 @@ async fn prewarm_profile_launch_plan(profile: Profile, cfg: LauncherConfig) {
     READY_LAUNCH_PLANS.lock().insert(profile.id, plan);
 }
 
+/// Ensure Skyboxify (300 KB HD custom sky renderer) is installed on 1.21.11 Fabric/Quilt so every
+/// player's F9 Gökyüzü gallery works out of the box. Respects `.jar.disabled` if user disabled it.
+async fn ensure_skyboxify_mod(instance_dir: &Path, profile: &Profile, blacklist: &BlacklistPayload) {
+    if !matches!(profile.loader.as_str(), "fabric" | "quilt") || !supports_live_bridge(&profile.mc_version) {
+        return;
+    }
+    if is_skyboxify_installed(instance_dir) {
+        return;
+    }
+    let mods_dir = instance_dir.join("mods");
+    let has_disabled = fs::read_dir(&mods_dir)
+        .ok()
+        .map(|rd| {
+            rd.flatten().any(|e| {
+                let low = e.file_name().to_string_lossy().to_lowercase();
+                low.contains("skyboxify") && low.ends_with(".disabled")
+            })
+        })
+        .unwrap_or(false);
+    if has_disabled {
+        return;
+    }
+    let fut = install_modrinth_project_typed(
+        "skyboxify",
+        "mod",
+        instance_dir,
+        &profile.mc_version,
+        &profile.loader,
+        false,
+        blacklist,
+    );
+    if let Ok(Ok(res)) = tokio::time::timeout(Duration::from_millis(5500), fut).await {
+        if !res.installed.is_empty() {
+            invalidate_launch_plan(Some(&profile.id));
+        }
+    }
+}
+
 /// Pre-warm blacklist, Java detection, active sky pack, and instant launch plan in the background
 /// right after launcher startup so clicking Play spawns Minecraft in ~10 ms.
 pub fn warm_launch_environment() {
@@ -2744,6 +2784,9 @@ pub fn warm_launch_environment() {
         }
         if let Some(prof) = active {
             rt.spawn(async move {
+                let dir = instance_dir(&prof.id);
+                let bl = get_blacklist_fast().await;
+                ensure_skyboxify_mod(&dir, &prof, &bl).await;
                 prewarm_profile_launch_plan(prof, cfg).await;
             });
         }
@@ -3470,6 +3513,7 @@ pub async fn launch_profile(
         }
 
         ensure_moonweel_bridge_mod(&instance_dir, &profile, &|l| push_log(&cb, profile_id, l, None));
+        ensure_skyboxify_mod(&instance_dir, &profile, &blacklist).await;
         let has_native_client = (profile.loader == "fabric" || profile.loader == "quilt")
             && supports_live_bridge(&profile.mc_version);
         if has_native_client {

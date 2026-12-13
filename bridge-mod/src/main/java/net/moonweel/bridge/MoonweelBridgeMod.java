@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Time & Weather Changer / Cubes Without Borders tweaks directly on Minecraft's render thread (~200 ms).
  */
 public final class MoonweelBridgeMod implements ClientModInitializer {
-    public static final String VERSION = "3.0.7";
+    public static final String VERSION = "3.0.8";
     private static volatile MoonweelBridgeMod INSTANCE = null;
 
     private Path configDir;
@@ -40,8 +40,12 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
     private volatile boolean nativeClientMenuActive = false;
     private final AtomicLong lastSeq = new AtomicLong(-1L);
     private final AtomicLong lastMtime = new AtomicLong(-1L);
+    private final AtomicLong lastSize = new AtomicLong(-1L);
     private final AtomicLong lastAliveWrite = new AtomicLong(0L);
     private final AtomicBoolean dedupDone = new AtomicBoolean(false);
+    private volatile String pendingSkyPack = null;
+    private volatile boolean hasPendingSkyPack = false;
+    private volatile Boolean cachedSkyboxifyLoaded = null;
     private final long startedAtMs = System.currentTimeMillis();
     private long selfPid = 0L;
 
@@ -109,6 +113,37 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
         }
     }
 
+    /** True when Skyboxify is actually loaded inside the running JVM (required to render HD skyboxes). */
+    public static boolean isSkyboxifyLoaded() {
+        MoonweelBridgeMod inst = INSTANCE;
+        if (inst != null && inst.cachedSkyboxifyLoaded != null) {
+            return inst.cachedSkyboxifyLoaded;
+        }
+        boolean loaded = false;
+        try {
+            loaded = FabricLoader.getInstance().isModLoaded("skyboxify");
+        } catch (Throwable ignored) {}
+        if (!loaded) {
+            try {
+                Class.forName("btw.lowercase.skyboxify.api.SkyboxifyImpl");
+                loaded = true;
+            } catch (Throwable ignored) {}
+        }
+        if (inst != null) inst.cachedSkyboxifyLoaded = loaded;
+        return loaded;
+    }
+
+    /** True when the given Moonweel sky pack ZIP already exists locally inside resourcepacks/. */
+    public static boolean hasLocalSkyPack(String skyFilename) {
+        if (skyFilename == null || !skyFilename.matches("^moonweel-sky-[a-z0-9-]+\\.zip$")) return false;
+        try {
+            Path rp = FabricLoader.getInstance().getGameDir().resolve("resourcepacks").resolve(skyFilename);
+            return Files.isRegularFile(rp) && Files.size(rp) > 1024L;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** Detects which FPS profile best matches live Minecraft GameOptions when not yet explicitly set. */
     public static String detectActiveFpsPreset() {
         String saved = MoonweelHudConfig.fpsPreset;
@@ -156,16 +191,42 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
                 }
             }
 
+            // Flush deferred sky swap once Minecraft's resource reload overlay finishes
+            if (hasPendingSkyPack) {
+                Object mcCur = getMinecraftInstance();
+                if (mcCur instanceof Executor exCur && invoke0(mcCur, "method_18506") == null) {
+                    final String nextSky = pendingSkyPack != null ? pendingSkyPack : "";
+                    hasPendingSkyPack = false;
+                    pendingSkyPack = null;
+                    Map<String, Object> skyPatch = new LinkedHashMap<>();
+                    skyPatch.put("applySky", Boolean.TRUE);
+                    skyPatch.put("skyPack", nextSky);
+                    if (!nextSky.isEmpty()) {
+                        skyPatch.put("sky", Boolean.TRUE);
+                        skyPatch.put("skyColors", Boolean.TRUE);
+                        skyPatch.put("skyboxifySmooth", Boolean.TRUE);
+                        skyPatch.put("skyboxifySunMoon", Boolean.FALSE);
+                    } else {
+                        skyPatch.put("skyboxifySunMoon", Boolean.TRUE);
+                    }
+                    exCur.execute(() -> applyOnRenderThread(mcCur, 0L, skyPatch));
+                }
+            }
+
             if (!Files.isRegularFile(cmdFile)) return;
             long mtime = Files.getLastModifiedTime(cmdFile).toMillis();
-            if (mtime == lastMtime.get()) return;
-            lastMtime.set(mtime);
+            long fsize = Files.size(cmdFile);
+            if (mtime == lastMtime.get() && fsize == lastSize.get()) return;
 
             String raw = Files.readString(cmdFile, StandardCharsets.UTF_8);
             if (raw == null || raw.isBlank()) return;
             Map<String, Object> root = parseFlatOrNestedJson(raw);
             long seq = asLong(root.get("seq"), 0L);
-            if (seq <= 0 || seq == lastSeq.get()) return;
+            if (seq <= 0) return;
+            // Only advance mtime/size AFTER successful read + parse so transient Windows lock errors never drop commands
+            lastMtime.set(mtime);
+            lastSize.set(fsize);
+            if (seq == lastSeq.get()) return;
             lastSeq.set(seq);
 
             @SuppressWarnings("unchecked")
@@ -635,6 +696,12 @@ public final class MoonweelBridgeMod implements ClientModInitializer {
     private boolean applySkyResourcePack(Object mc, Object options, String skyFilename) {
         try {
             if (!skyFilename.isEmpty() && !skyFilename.matches("^moonweel-sky-[a-z0-9-]+\\.zip$")) {
+                return false;
+            }
+            // If Minecraft is currently mid-resource-reload (overlay active), defer instead of racing/dropping the click!
+            if (invoke0(mc, "method_18506") != null) {
+                pendingSkyPack = skyFilename;
+                hasPendingSkyPack = true;
                 return false;
             }
             Object mgr = invoke0(mc, "method_1520"); // getResourcePackManager()
