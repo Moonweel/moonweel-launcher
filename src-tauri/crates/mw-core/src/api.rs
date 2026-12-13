@@ -159,43 +159,66 @@ pub fn fallback_blacklist() -> BlacklistPayload {
 struct BlacklistCache {
     list: BlacklistPayload,
     fetched_at: i64,
+    from_disk: bool,
 }
 
-static BLACKLIST: Lazy<Mutex<BlacklistCache>> =
-    Lazy::new(|| Mutex::new(BlacklistCache { list: fallback_blacklist(), fetched_at: 0 }));
+fn blacklist_cache_path() -> std::path::PathBuf {
+    crate::paths::data_root().join(".mw-blacklist-cache.json")
+}
+
+fn load_blacklist_disk_cache() -> Option<BlacklistPayload> {
+    let raw = std::fs::read_to_string(blacklist_cache_path()).ok()?;
+    let bl: BlacklistPayload = serde_json::from_str(&raw).ok()?;
+    (!bl.mod_ids.is_empty()).then_some(bl)
+}
+
+static BLACKLIST: Lazy<Mutex<BlacklistCache>> = Lazy::new(|| {
+    if let Some(disk) = load_blacklist_disk_cache() {
+        Mutex::new(BlacklistCache { list: disk, fetched_at: 0, from_disk: true })
+    } else {
+        Mutex::new(BlacklistCache { list: fallback_blacklist(), fetched_at: 0, from_disk: false })
+    }
+});
 
 const BL_TTL: i64 = 15 * 60 * 1000;
 
 pub async fn fetch_blacklist(force: bool) -> BlacklistPayload {
     {
         let c = BLACKLIST.lock();
-        if !force && crate::now_ms() - c.fetched_at < BL_TTL {
+        if !force && c.fetched_at > 0 && crate::now_ms() - c.fetched_at < BL_TTL {
             return c.list.clone();
         }
     }
     if let Ok(v) = get_json(&format!("{}/blacklist", API_BASE), 6000).await {
         if let Ok(bl) = serde_json::from_value::<BlacklistPayload>(v) {
             if !bl.mod_ids.is_empty() {
+                if let Ok(raw) = serde_json::to_vec(&bl) {
+                    let _ = crate::util::write_file_atomic(&blacklist_cache_path(), &raw, false);
+                }
                 let mut c = BLACKLIST.lock();
                 c.list = bl;
                 c.fetched_at = crate::now_ms();
+                c.from_disk = true;
             }
         }
     }
     BLACKLIST.lock().list.clone()
 }
 
-/// In-memory blacklist immediately when fresh (or after a short 650ms race); refreshes in background.
+/// Zero-wait blacklist: returns in-memory or disk-cached blacklist in 0 ms and refreshes asynchronously.
 pub async fn get_blacklist_fast() -> BlacklistPayload {
-    let fetched_at = BLACKLIST.lock().fetched_at;
+    let (fetched_at, from_disk) = {
+        let c = BLACKLIST.lock();
+        (c.fetched_at, c.from_disk)
+    };
     if fetched_at > 0 && crate::now_ms() - fetched_at < BL_TTL {
         return BLACKLIST.lock().list.clone();
     }
     let refresh = tokio::spawn(fetch_blacklist(true));
-    if fetched_at > 0 {
+    if fetched_at > 0 || from_disk {
         return BLACKLIST.lock().list.clone();
     }
-    let _ = tokio::time::timeout(Duration::from_millis(650), refresh).await;
+    let _ = tokio::time::timeout(Duration::from_millis(220), refresh).await;
     BLACKLIST.lock().list.clone()
 }
 

@@ -500,6 +500,23 @@ pub fn settings_update(args: &[Value]) -> Result<Value, String> {
             broadcast_media_update(snap);
         });
     }
+    if partial.keys().any(|k| {
+        matches!(
+            k.as_str(),
+            "memoryMb"
+                | "javaPath"
+                | "jvmArgs"
+                | "fpsPreset"
+                | "fullscreen"
+                | "width"
+                | "height"
+                | "highPriority"
+                | "overlayHotkey"
+        )
+    }) {
+        mw_mc::launcher::invalidate_launch_plan(None);
+        mw_mc::launcher::warm_launch_environment();
+    }
     emit_state();
     Ok(json!({ "ok": true, "config": sanitize_config_for_renderer(&cfg) }))
 }

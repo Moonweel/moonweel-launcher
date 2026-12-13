@@ -82,12 +82,12 @@ pub fn run() {
                 windows::sync_music_hud_window();
 
                 tauri::async_runtime::spawn(async {
-                    tokio::time::sleep(Duration::from_millis(900)).await;
+                    tokio::time::sleep(Duration::from_millis(20)).await;
                     warm_launch_environment();
                 });
 
                 tauri::async_runtime::spawn(async {
-                    tokio::time::sleep(Duration::from_millis(1200)).await;
+                    tokio::time::sleep(Duration::from_millis(120)).await;
                     let jp = store::snapshot().settings.java_path;
                     let jp_opt = if jp.is_empty() { None } else { Some(jp.as_str()) };
                     let _ = detect_best_java(21, jp_opt, false).await;
@@ -95,7 +95,7 @@ pub fn run() {
                 });
 
                 tauri::async_runtime::spawn(async {
-                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    tokio::time::sleep(Duration::from_millis(200)).await;
                     bridges::sync_social_bridge_pump();
                 });
             }

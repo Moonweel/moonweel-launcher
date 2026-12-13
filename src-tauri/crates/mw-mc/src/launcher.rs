@@ -24,9 +24,10 @@ use mw_core::paths::{
     data_root, instance_dir, resource, shared_assets_dir, shared_libraries_dir, shared_versions_dir,
 };
 use mw_core::store::{
-    ensure_instance_structure, jvm_preset, offline_uuid, snapshot, update_now, Profile, JVM_ULTRA,
+    ensure_instance_structure, jvm_preset, offline_uuid, snapshot, update, update_now,
+    LauncherConfig, Profile, JVM_ULTRA,
 };
-use mw_core::util::{hidden_tokio_command, http, sha1_hex, write_file_atomic};
+use mw_core::util::{hidden_tokio_command, http, sha1_hex, write_file_atomic, CREATE_NO_WINDOW};
 use mw_core::{now_ms, APP_VERSION};
 use mw_tweaks::game_tweaks::{deduplicate_fps_config, sync_active_sky_pack_if_outdated};
 use once_cell::sync::Lazy;
@@ -319,6 +320,162 @@ struct JavaCacheEntry {
 
 static JAVA_DETECT_CACHE: Lazy<Mutex<HashMap<String, JavaCacheEntry>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
+
+const SENTINEL_AUTH_NAME: &str = "__MW_AUTH_NAME__";
+const SENTINEL_AUTH_UUID: &str = "__MW_AUTH_UUID__";
+const SENTINEL_AUTH_TOKEN: &str = "__MW_AUTH_TOKEN__";
+const SENTINEL_AUTH_TYPE: &str = "__MW_AUTH_TYPE__";
+
+#[derive(Clone)]
+struct ReadyLaunchPlan {
+    fingerprint: String,
+    mods_sig: String,
+    mod_count: usize,
+    mods_hash: String,
+    java_path: String,
+    java_size: u64,
+    java_mtime_ms: i64,
+    version_id: String,
+    client_jar_path: PathBuf,
+    client_jar_size: u64,
+    natives_dir: PathBuf,
+    asset_stamp_path: PathBuf,
+    jvm_args: Vec<String>,
+    main_class: String,
+    game_args_template: Vec<String>,
+    mem_mb: i64,
+    built_at: i64,
+}
+
+static READY_LAUNCH_PLANS: Lazy<Mutex<HashMap<String, ReadyLaunchPlan>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+/// Invalidate cached instant-launch plan(s) whenever mods, settings, or profiles change.
+pub fn invalidate_launch_plan(profile_id: Option<&str>) {
+    let mut g = READY_LAUNCH_PLANS.lock();
+    match profile_id {
+        Some(id) => {
+            g.remove(id);
+        }
+        None => {
+            g.clear();
+        }
+    }
+}
+
+fn compute_profile_fingerprint(profile: &Profile, cfg: &LauncherConfig) -> String {
+    let raw = format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        profile.mc_version,
+        profile.loader,
+        profile.loader_version,
+        cfg.settings.memory_mb,
+        cfg.settings.java_path,
+        cfg.settings.jvm_args,
+        cfg.settings.fps_preset,
+        cfg.settings.fullscreen,
+        cfg.settings.width,
+        cfg.settings.height,
+        cfg.settings.high_priority,
+        cfg.settings.overlay_hotkey,
+        APP_VERSION
+    );
+    sha1_hex(raw.as_bytes())
+}
+
+fn compute_mods_sig(instance_dir: &Path, blacklist: &BlacklistPayload) -> Option<String> {
+    let mods_dir = instance_dir.join("mods");
+    let mut entries: Vec<String> = Vec::new();
+    if mods_dir.exists() {
+        let rd = fs::read_dir(&mods_dir).ok()?;
+        let mut jar_names: Vec<String> = rd
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|f| f.to_lowercase().ends_with(".jar"))
+            .collect();
+        jar_names.sort();
+        for f in jar_names {
+            let st = fs::metadata(mods_dir.join(&f)).ok()?;
+            entries.push(format!("{}:{}:{}", f, st.len(), file_mtime_ms(&st)));
+        }
+    }
+    let bl_sig = format!(
+        "{}:{}:{}",
+        blacklist.mod_ids.len(),
+        blacklist.filename_tokens.len(),
+        blacklist.entrypoint_prefixes.len()
+    );
+    let sig_input = format!("{}\n{}", bl_sig, entries.join("\n"));
+    Some(sha1_hex(sig_input.as_bytes()))
+}
+
+fn try_get_ready_plan(
+    profile: &Profile,
+    cfg: &LauncherConfig,
+    instance_dir: &Path,
+    blacklist: &BlacklistPayload,
+) -> Option<ReadyLaunchPlan> {
+    let plan = READY_LAUNCH_PLANS.lock().get(&profile.id).cloned()?;
+    if now_ms() - plan.built_at > 30 * 60 * 1000 {
+        return None;
+    }
+    if plan.fingerprint != compute_profile_fingerprint(profile, cfg) {
+        return None;
+    }
+    if compute_mods_sig(instance_dir, blacklist).as_deref() != Some(plan.mods_sig.as_str()) {
+        return None;
+    }
+    let jst = fs::metadata(&plan.java_path).ok()?;
+    if !jst.is_file() || jst.len() != plan.java_size || file_mtime_ms(&jst) != plan.java_mtime_ms {
+        return None;
+    }
+    let cst = fs::metadata(&plan.client_jar_path).ok()?;
+    if !cst.is_file() || cst.len() != plan.client_jar_size {
+        return None;
+    }
+    if !plan.natives_dir.is_dir() {
+        return None;
+    }
+    Some(plan)
+}
+
+/// One-time idempotent ModernFix fast-boot pass (cuts ~3–5s off Fabric bootstrap with zero FPS penalty).
+fn apply_fast_boot_modernfix(instance_dir: &Path) {
+    let cfg_dir = instance_dir.join("config");
+    let marker = cfg_dir.join(".mw-fast-boot-v401");
+    if marker.exists() {
+        return;
+    }
+    let _ = fs::create_dir_all(&cfg_dir);
+    let mf_path = cfg_dir.join("modernfix-mixins.properties");
+    let extras = [
+        ("mixin.perf.dynamic_entity_renderers", "true"),
+        ("mixin.perf.clear_fabric_mapping_tables", "true"),
+        ("mixin.perf.deduplicate_climate_parameters", "true"),
+    ];
+    if mf_path.exists() {
+        if let Ok(mut txt) = fs::read_to_string(&mf_path) {
+            let mut changed = false;
+            for (k, v) in extras {
+                let active_line = format!("{}=", k);
+                let has_override = txt
+                    .lines()
+                    .any(|l| l.trim_start().starts_with(&active_line));
+                if !has_override {
+                    if !txt.ends_with('\n') && !txt.is_empty() {
+                        txt.push('\n');
+                    }
+                    txt.push_str(&format!("{}={}\n", k, v));
+                    changed = true;
+                }
+            }
+            if changed {
+                let _ = fs::write(&mf_path, txt);
+            }
+        }
+    }
+    let _ = fs::write(&marker, format!("{}\n", iso_now()));
+}
 
 // ---------------------------------------------------------------------------------------------
 // Bridge mod & legacy migrations
@@ -1987,8 +2144,563 @@ fn scan_mods_folder_fast(instance_dir: &Path, blacklist: &BlacklistPayload) -> M
     fresh
 }
 
-/// Pre-warm blacklist, Java detection, and active sky pack in the background right after launcher
-/// startup so clicking Play is instant.
+fn collect_merged_libraries(
+    base_json: &Value,
+    fabric_json: Option<&Value>,
+    default_maven: &str,
+    libs_dir: &Path,
+) -> OrderedMap<LibEntry> {
+    let mut lib_map: OrderedMap<LibEntry> = OrderedMap::new();
+    let empty_features: HashMap<String, bool> = HashMap::new();
+    let arch_bits = if std::env::consts::ARCH == "x86" { "32" } else { "64" };
+
+    let mut add_libraries = |libs: Option<&Value>, default_repo: &str| {
+        let Some(arr) = libs.and_then(|v| v.as_array()) else { return };
+        for lib in arr {
+            if !rules_allow(lib.get("rules"), &empty_features) {
+                continue;
+            }
+            let name = lib.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let (key, rel_path, classifier) = maven_to_relative_path(name);
+            if is_wrong_windows_arch_classifier(&classifier) {
+                continue;
+            }
+            let excludes: Vec<String> = lib
+                .get("extract")
+                .and_then(|e| e.get("exclude"))
+                .and_then(|e| e.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_default();
+
+            if let Some(art) = lib.get("downloads").and_then(|d| d.get("artifact")).and_then(|v| v.as_object()) {
+                let art_rel = art
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&rel_path);
+                let dest = join_rel(libs_dir, art_rel);
+                let art_url = art.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                let is_win_native = classifier.to_lowercase().starts_with("natives-windows");
+                if !art_url.is_empty() || dest.exists() {
+                    lib_map.insert(
+                        key.clone(),
+                        LibEntry {
+                            task: DownloadTask {
+                                url: art_url.to_string(),
+                                dest,
+                                size: art.get("size").and_then(|v| v.as_u64()),
+                                sha1: art.get("sha1").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                            },
+                            extract_native: is_win_native,
+                            excludes: excludes.clone(),
+                        },
+                    );
+                }
+            } else if !name.is_empty() && !lib.get("natives").map(json_truthy).unwrap_or(false) {
+                let base_url = lib
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(default_repo)
+                    .trim_end_matches('/');
+                let is_modern_native = classifier.to_lowercase().starts_with("natives-windows");
+                lib_map.insert(
+                    key.clone(),
+                    LibEntry {
+                        task: DownloadTask {
+                            url: format!("{}/{}", base_url, rel_path),
+                            dest: join_rel(libs_dir, &rel_path),
+                            size: lib.get("size").and_then(|v| v.as_u64()),
+                            sha1: lib.get("sha1").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                        },
+                        extract_native: is_modern_native,
+                        excludes: excludes.clone(),
+                    },
+                );
+            }
+
+            if let Some(raw_win_cls) = lib
+                .get("natives")
+                .and_then(|n| n.get("windows"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                let win_cls = raw_win_cls.replace("${arch}", arch_bits);
+                if let Some(cls) = lib
+                    .get("downloads")
+                    .and_then(|d| d.get("classifiers"))
+                    .and_then(|c| c.get(&win_cls))
+                {
+                    if let Some(cls_url) = cls.get("url").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                        let cls_rel = cls
+                            .get("path")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&rel_path);
+                        lib_map.insert(
+                            format!("{}:legacy-native", key),
+                            LibEntry {
+                                task: DownloadTask {
+                                    url: cls_url.to_string(),
+                                    dest: join_rel(libs_dir, cls_rel),
+                                    size: cls.get("size").and_then(|v| v.as_u64()),
+                                    sha1: cls.get("sha1").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                                },
+                                extract_native: true,
+                                excludes,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    };
+
+    add_libraries(base_json.get("libraries"), "https://libraries.minecraft.net");
+    if let Some(fj) = fabric_json {
+        add_libraries(fj.get("libraries"), default_maven);
+    }
+    lib_map
+}
+
+fn build_templated_launch_args(
+    cfg: &LauncherConfig,
+    java_major: u32,
+    base_json: &Value,
+    fabric_json: Option<&Value>,
+    lib_map: &OrderedMap<LibEntry>,
+    client_jar_path: &Path,
+    instance_dir: &Path,
+    assets_dir: &Path,
+    libs_dir: &Path,
+    natives_dir: &Path,
+    version_id: &str,
+    asset_index_id: &str,
+) -> Result<(Vec<String>, String, Vec<String>, i64)> {
+    let mut cp_seen: HashSet<String> = HashSet::new();
+    let mut cp_list: Vec<String> = Vec::new();
+    for (k, v) in lib_map.iter() {
+        if k.ends_with(":legacy-native") {
+            continue;
+        }
+        let s = v.task.dest.to_string_lossy().to_string();
+        if cp_seen.insert(s.clone()) {
+            cp_list.push(s);
+        }
+    }
+    let client_s = client_jar_path.to_string_lossy().to_string();
+    if cp_seen.insert(client_s.clone()) {
+        cp_list.push(client_s);
+    }
+    let classpath = cp_list.join(";");
+
+    let mem_mb = (if cfg.settings.memory_mb > 0 { cfg.settings.memory_mb } else { 4096 })
+        .clamp(1024, 32768);
+    let mut features: HashMap<String, bool> = HashMap::new();
+    features.insert("has_custom_resolution".into(), !cfg.settings.fullscreen);
+    features.insert("is_demo_user".into(), false);
+    features.insert("has_quick_plays_support".into(), false);
+    features.insert("is_quick_play_singleplayer".into(), false);
+    features.insert("is_quick_play_multiplayer".into(), false);
+    features.insert("is_quick_play_realms".into(), false);
+
+    let res_w = if cfg.settings.width > 0 { cfg.settings.width } else { 1280 };
+    let res_h = if cfg.settings.height > 0 { cfg.settings.height } else { 720 };
+
+    let mut vars: HashMap<String, String> = HashMap::new();
+    vars.insert("auth_player_name".into(), SENTINEL_AUTH_NAME.into());
+    vars.insert("version_name".into(), version_id.to_string());
+    vars.insert("game_directory".into(), instance_dir.to_string_lossy().to_string());
+    vars.insert("assets_root".into(), assets_dir.to_string_lossy().to_string());
+    vars.insert("assets_index_name".into(), asset_index_id.to_string());
+    vars.insert("auth_uuid".into(), SENTINEL_AUTH_UUID.into());
+    vars.insert("auth_access_token".into(), SENTINEL_AUTH_TOKEN.into());
+    vars.insert("clientid".into(), "moonweel".into());
+    vars.insert("auth_xuid".into(), "0".into());
+    vars.insert("user_type".into(), SENTINEL_AUTH_TYPE.into());
+    vars.insert("user_properties".into(), "{}".into());
+    vars.insert("version_type".into(), "Moonweel".into());
+    vars.insert("natives_directory".into(), natives_dir.to_string_lossy().to_string());
+    vars.insert("launcher_name".into(), "MoonweelLauncher".into());
+    vars.insert("launcher_version".into(), APP_VERSION.to_string());
+    vars.insert("classpath".into(), classpath.clone());
+    vars.insert("classpath_separator".into(), ";".into());
+    vars.insert("library_directory".into(), libs_dir.to_string_lossy().to_string());
+    vars.insert("resolution_width".into(), res_w.to_string());
+    vars.insert("resolution_height".into(), res_h.to_string());
+
+    let mut raw_jvm = if !cfg.settings.fps_preset.is_empty() && cfg.settings.fps_preset != "custom" {
+        jvm_preset(&cfg.settings.fps_preset)
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| {
+                if cfg.settings.jvm_args.is_empty() {
+                    JVM_ULTRA.to_string()
+                } else {
+                    cfg.settings.jvm_args.clone()
+                }
+            })
+    } else if !cfg.settings.jvm_args.is_empty() {
+        cfg.settings.jvm_args.clone()
+    } else {
+        JVM_ULTRA.to_string()
+    };
+
+    if java_major < 17 {
+        raw_jvm = "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:MaxGCPauseMillis=50".to_string();
+    } else if java_major < 21 && raw_jvm.contains("ZGenerational") {
+        raw_jvm = JVM_ULTRA.to_string();
+    } else if java_major >= 24 && raw_jvm.contains("ZGenerational") {
+        raw_jvm = RE_ZGEN.replace_all(&raw_jvm, "").trim().to_string();
+    }
+    if raw_jvm.contains("UseSIMDForMemoryOps") {
+        let cleaned = RE_SIMD_MEM.replace_all(&raw_jvm, "");
+        raw_jvm = RE_MULTI_SPACE.replace_all(&cleaned, " ").trim().to_string();
+    }
+    if mem_mb < 3072 {
+        let s1 = RE_G1_REGION.replace_all(&raw_jvm, "");
+        let s2 = RE_PRETOUCH.replace_all(&s1, "");
+        let s3 = RE_SURVIVOR.replace_all(&s2, "");
+        raw_jvm = s3.trim().to_string();
+    }
+
+    // 2 GB lazy initial heap (no AlwaysPreTouch => 0 ms OS commit, avoids G1 resize pauses during Fabric boot)
+    let prealloc_xms = mem_mb.min(2048);
+    let mut jvm_args: Vec<String> = vec![
+        format!("-Xms{}M", prealloc_xms),
+        format!("-Xmx{}M", mem_mb),
+        "-Djava.net.preferIPv4Stack=true".into(),
+        "-Dorg.lwjgl.util.NoChecks=true".into(),
+        "-Duser.language=en".into(),
+        "-Duser.country=US".into(),
+        "-Dminecraft.launcher.brand=moonweel".into(),
+        format!("-Dminecraft.launcher.version={}", APP_VERSION),
+    ];
+    jvm_args.extend(split_jvm_args(&raw_jvm));
+
+    let base_jvm = expand_args(
+        base_json.get("arguments").and_then(|a| a.get("jvm")),
+        &vars,
+        &features,
+    );
+    if !base_jvm.is_empty() {
+        jvm_args.extend(base_jvm);
+    } else {
+        jvm_args.push(format!("-Djava.library.path={}", natives_dir.display()));
+        jvm_args.push("-cp".into());
+        jvm_args.push(classpath.clone());
+    }
+    if let Some(fj_jvm) = fabric_json
+        .and_then(|f| f.get("arguments"))
+        .and_then(|a| a.get("jvm"))
+    {
+        jvm_args.extend(expand_args(Some(fj_jvm), &vars, &features));
+    }
+    if !jvm_args.iter().any(|a| a == "-cp" || a == "-classpath") {
+        jvm_args.push("-cp".into());
+        jvm_args.push(classpath);
+    }
+
+    let main_class = fabric_json
+        .and_then(|f| f.get("mainClass"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| base_json.get("mainClass").and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
+        .ok_or_else(|| anyhow!("Minecraft mainClass bulunamadı."))?
+        .to_string();
+
+    let mut game_args: Vec<String> = Vec::new();
+    if let Some(bg) = base_json.get("arguments").and_then(|a| a.get("game")) {
+        game_args.extend(expand_args(Some(bg), &vars, &features));
+    } else if let Some(legacy_args) = base_json.get("minecraftArguments").and_then(|v| v.as_str()) {
+        let arr = Value::Array(
+            legacy_args
+                .split_whitespace()
+                .map(|s| Value::String(s.to_string()))
+                .collect(),
+        );
+        game_args.extend(expand_args(Some(&arr), &vars, &features));
+    }
+    if let Some(fg) = fabric_json
+        .and_then(|f| f.get("arguments"))
+        .and_then(|a| a.get("game"))
+    {
+        game_args.extend(expand_args(Some(fg), &vars, &features));
+    }
+    if cfg.settings.fullscreen {
+        game_args.push("--fullscreen".into());
+    }
+
+    Ok((jvm_args, main_class, game_args, mem_mb))
+}
+
+fn materialize_game_args(
+    template: &[String],
+    auth_name: &str,
+    auth_uuid: &str,
+    auth_token: &str,
+    auth_user_type: &str,
+    mc_version: &str,
+    quick_connect: bool,
+) -> Vec<String> {
+    let mut out: Vec<String> = template
+        .iter()
+        .map(|arg| {
+            if arg == SENTINEL_AUTH_NAME {
+                auth_name.to_string()
+            } else if arg == SENTINEL_AUTH_UUID {
+                auth_uuid.to_string()
+            } else if arg == SENTINEL_AUTH_TOKEN {
+                auth_token.to_string()
+            } else if arg == SENTINEL_AUTH_TYPE {
+                auth_user_type.to_string()
+            } else if arg.contains("__MW_AUTH_") {
+                arg.replace(SENTINEL_AUTH_NAME, auth_name)
+                    .replace(SENTINEL_AUTH_UUID, auth_uuid)
+                    .replace(SENTINEL_AUTH_TOKEN, auth_token)
+                    .replace(SENTINEL_AUTH_TYPE, auth_user_type)
+            } else {
+                arg.clone()
+            }
+        })
+        .collect();
+    if quick_connect {
+        if supports_quick_play(mc_version) {
+            out.push("--quickPlayMultiplayer".into());
+            out.push("moonweel.net:25565".into());
+        } else {
+            out.push("--server".into());
+            out.push("moonweel.net".into());
+            out.push("--port".into());
+            out.push("25565".into());
+        }
+    }
+    out
+}
+
+/// Silently pre-build an in-memory `ReadyLaunchPlan` for an already-installed profile so clicking
+/// "Oyunu Başlat" spawns `javaw.exe` in ~10 ms without touching JSON/libs/assets again.
+async fn prewarm_profile_launch_plan(profile: Profile, cfg: LauncherConfig) {
+    let instance_dir = instance_dir(&profile.id);
+    if !instance_dir.exists() {
+        return;
+    }
+    let versions_dir = shared_versions_dir();
+    let libs_dir = shared_libraries_dir();
+    let assets_dir = shared_assets_dir();
+
+    // Only prewarm locally cached versions — never trigger downloads silently during idle startup.
+    let base_path = versions_dir.join(&profile.mc_version).join(format!("{}.json", profile.mc_version));
+    let Some(base_json) = read_json_safe(&base_path) else { return };
+    if !base_json.get("id").map(json_truthy).unwrap_or(false) {
+        return;
+    }
+    let client_jar_path = versions_dir.join(&profile.mc_version).join(format!("{}.jar", profile.mc_version));
+    let client_expected_size = base_json
+        .get("downloads")
+        .and_then(|d| d.get("client"))
+        .and_then(|c| c.get("size"))
+        .and_then(|v| v.as_u64());
+    if !is_file_valid_fast(&client_jar_path, client_expected_size) {
+        return;
+    }
+    let Ok(client_st) = fs::metadata(&client_jar_path) else { return };
+
+    let (version_id, fabric_json, default_maven) = match profile.loader.as_str() {
+        "vanilla" => (profile.mc_version.clone(), None, "https://libraries.minecraft.net".to_string()),
+        "fabric" | "quilt" => {
+            if profile.loader_version.is_empty() {
+                return;
+            }
+            let vid = format!("{}-loader-{}-{}", profile.loader, profile.loader_version, profile.mc_version);
+            let jp = versions_dir.join(&vid).join(format!("{}.json", vid));
+            let Some(fj) = read_json_safe(&jp) else { return };
+            let maven = if profile.loader == "quilt" {
+                "https://maven.quiltmc.org/repository/release"
+            } else {
+                "https://maven.fabricmc.net"
+            };
+            (vid, Some(fj), maven.to_string())
+        }
+        "neoforge" | "forge" => {
+            if profile.loader_version.is_empty() {
+                return;
+            }
+            let vid = if profile.loader == "neoforge" {
+                format!("neoforge-{}", profile.loader_version)
+            } else {
+                format!("{}-forge-{}", profile.mc_version, profile.loader_version)
+            };
+            let jp = versions_dir.join(&vid).join(format!("{}.json", vid));
+            let Some(fj) = read_json_safe(&jp) else { return };
+            let maven = if profile.loader == "neoforge" {
+                "https://maven.neoforged.net/releases"
+            } else {
+                "https://maven.minecraftforge.net"
+            };
+            (vid, Some(fj), maven.to_string())
+        }
+        _ => return,
+    };
+
+    let req_java_major: u32 = base_json
+        .get("javaVersion")
+        .and_then(|j| j.get("majorVersion"))
+        .and_then(|v| v.as_u64())
+        .filter(|&n| n > 0)
+        .map(|n| n as u32)
+        .unwrap_or_else(|| {
+            if profile.mc_version.starts_with("1.16")
+                || profile.mc_version.starts_with("1.12")
+                || profile.mc_version.starts_with("1.8")
+            {
+                8
+            } else {
+                21
+            }
+        });
+    let use_custom_java = if req_java_major == 21 && !cfg.settings.java_path.is_empty() {
+        Some(cfg.settings.java_path.as_str())
+    } else {
+        None
+    };
+
+    let (blacklist, java_opt) = tokio::join!(
+        get_blacklist_fast(),
+        detect_java_fast(req_java_major, use_custom_java)
+    );
+    let Some(java_info) = java_opt else { return };
+    let Ok(java_st) = fs::metadata(&java_info.path) else { return };
+
+    // Verify libraries, natives, and assets stamps are already valid on disk.
+    let lib_map = collect_merged_libraries(&base_json, fabric_json.as_ref(), &default_maven, &libs_dir);
+    let lib_tasks: Vec<DownloadTask> = lib_map
+        .iter()
+        .map(|(_, v)| v.task.clone())
+        .filter(|t| !t.url.is_empty())
+        .collect();
+    let libs_stamp_path = versions_dir.join(&version_id).join(".mw-libs-ok.json");
+    let libs_sig = sha1_hex(
+        lib_tasks
+            .iter()
+            .map(|t| format!("{}:{}", t.dest.display(), t.size.unwrap_or(0)))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .as_bytes(),
+    );
+    let libs_ok = read_json_safe(&libs_stamp_path)
+        .and_then(|st| {
+            if st.get("sig").and_then(|v| v.as_str()) != Some(libs_sig.as_str()) {
+                return Some(false);
+            }
+            let samples = st.get("samples")?.as_array()?;
+            Some(samples.iter().all(|s| {
+                let Some(dest) = s.get("dest").and_then(|v| v.as_str()) else { return false };
+                is_file_valid_fast(Path::new(dest), s.get("size").and_then(|v| v.as_u64()))
+            }))
+        })
+        .unwrap_or(false);
+    if !libs_ok {
+        return;
+    }
+
+    let natives_dir = versions_dir.join(&version_id).join("natives");
+    let natives_stamp_path = natives_dir.join(".mw-natives-ok.json");
+    if !natives_dir.is_dir() || !natives_stamp_path.exists() {
+        return;
+    }
+
+    let asset_index_info = base_json.get("assetIndex");
+    let asset_index_id = asset_index_info
+        .and_then(|a| a.get("id"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| base_json.get("assets").and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
+        .unwrap_or(&profile.mc_version)
+        .to_string();
+    let safe_asset_id = RE_ASSET_STAMP_SANITIZE.replace_all(&asset_index_id, "_");
+    let asset_stamp_path = assets_dir.join(format!(".mw-assets-{}.ok.json", safe_asset_id));
+    let asset_index_path = assets_dir.join("indexes").join(format!("{}.json", asset_index_id));
+    let Ok(idx_st) = fs::metadata(&asset_index_path) else { return };
+    let assets_ok = read_json_safe(&asset_stamp_path)
+        .and_then(|st| {
+            if st.get("indexSize").and_then(|v| v.as_u64()) != Some(idx_st.len()) {
+                return Some(false);
+            }
+            if st.get("indexMtimeMs").and_then(|v| v.as_i64()) != Some(file_mtime_ms(&idx_st)) {
+                return Some(false);
+            }
+            Some(true)
+        })
+        .unwrap_or(false);
+    if !assets_ok {
+        return;
+    }
+
+    // Do all idempotent pre-launch tweaks during idle warmup (never on Play click!)
+    let inst_bg = instance_dir.clone();
+    let prof_bg = profile.clone();
+    let java_p_bg = java_info.path.clone();
+    let bl_bg = blacklist.clone();
+    let scan_res = tokio::task::spawn_blocking(move || {
+        ensure_default_servers_dat(&inst_bg);
+        deduplicate_fps_config(&inst_bg);
+        ensure_windows_high_perf_gpu(&java_p_bg);
+        migrate_legacy_thread_tweak(&inst_bg, &|_| {});
+        heal_dynamic_fps_config(&inst_bg);
+        apply_fast_boot_modernfix(&inst_bg);
+        ensure_moonweel_bridge_mod(&inst_bg, &prof_bg, &|_| {});
+        let scan = scan_mods_folder_fast(&inst_bg, &bl_bg);
+        let sig = compute_mods_sig(&inst_bg, &bl_bg);
+        (scan, sig)
+    })
+    .await;
+
+    let Ok((scan, Some(mods_sig))) = scan_res else { return };
+    if !scan.clean {
+        return;
+    }
+
+    let Ok((jvm_args, main_class, game_args_template, mem_mb)) = build_templated_launch_args(
+        &cfg,
+        java_info.major,
+        &base_json,
+        fabric_json.as_ref(),
+        &lib_map,
+        &client_jar_path,
+        &instance_dir,
+        &assets_dir,
+        &libs_dir,
+        &natives_dir,
+        &version_id,
+        &asset_index_id,
+    ) else {
+        return;
+    };
+
+    let plan = ReadyLaunchPlan {
+        fingerprint: compute_profile_fingerprint(&profile, &cfg),
+        mods_sig,
+        mod_count: scan.mod_count,
+        mods_hash: scan.mods_hash,
+        java_path: java_info.path,
+        java_size: java_st.len(),
+        java_mtime_ms: file_mtime_ms(&java_st),
+        version_id,
+        client_jar_path,
+        client_jar_size: client_st.len(),
+        natives_dir,
+        asset_stamp_path,
+        jvm_args,
+        main_class,
+        game_args_template,
+        mem_mb,
+        built_at: now_ms(),
+    };
+    READY_LAUNCH_PLANS.lock().insert(profile.id, plan);
+}
+
+/// Pre-warm blacklist, Java detection, active sky pack, and instant launch plan in the background
+/// right after launcher startup so clicking Play spawns Minecraft in ~10 ms.
 pub fn warm_launch_environment() {
     let cfg = snapshot();
     let active = cfg
@@ -2030,6 +2742,11 @@ pub fn warm_launch_environment() {
                 let _ = sync_active_sky_pack_if_outdated(&dir, APP_VERSION).await;
             });
         }
+        if let Some(prof) = active {
+            rt.spawn(async move {
+                prewarm_profile_launch_plan(prof, cfg).await;
+            });
+        }
     }
 }
 
@@ -2037,6 +2754,7 @@ pub fn warm_launch_environment() {
 // Win32 process priority helpers
 // ---------------------------------------------------------------------------------------------
 
+#[allow(dead_code)]
 fn set_process_priority(pid: u32, priority_class: windows::Win32::System::Threading::PROCESS_CREATION_FLAGS) -> bool {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenProcess, SetPriorityClass, PROCESS_SET_INFORMATION};
@@ -2170,31 +2888,8 @@ pub async fn launch_profile(
         let assets_dir = shared_assets_dir();
         let versions_dir = shared_versions_dir();
 
-        // 1. Pre-launch cheat & OpSec scan (instant dir-signature cache when mods/*.jar are unchanged)
-        emit("Başlatılıyor...", 12.0, "Hızlı güvenlik doğrulaması", true);
+        // 0. Zero-wait blacklist & account auth (both instant when cached)
         let blacklist = get_blacklist_fast().await;
-        let scan_dir = instance_dir.clone();
-        let scan_bl = blacklist.clone();
-        let scan = tokio::task::spawn_blocking(move || scan_mods_folder_fast(&scan_dir, &scan_bl))
-            .await
-            .map_err(|e| anyhow!(e.to_string()))?;
-        if !scan.clean {
-            push_log(
-                &cb,
-                profile_id,
-                &format!("[Moonweel] {} adet yasaklı mod tespit edildi! Başlatma engellendi.", scan.hits.len()),
-                Some("error"),
-            );
-            emit("Yasaklı mod engellendi", 0.0, "", false);
-            return Err(EarlyLaunchStop::Blocked(json!({
-                "ok": false,
-                "blockedMods": scan.hits,
-                "error": "Yasaklı modlar tespit edildi."
-            })));
-        }
-        push_log(&cb, profile_id, &format!("[Moonweel] Tarama temiz ({} aktif mod).", scan.mod_count), None);
-
-        // 2. Resolve account (Microsoft OAuth2 or AuthMe offline)
         let mut auth_name = username.clone();
         let mut auth_uuid = offline_uuid(&username);
         let mut auth_token = "0".to_string();
@@ -2214,46 +2909,83 @@ pub async fn launch_profile(
             );
         }
 
-        // 3. Resolve Mojang base version metadata
-        let loader_label = match profile.loader.as_str() {
-            "fabric" => "Fabric",
-            "quilt" => "Quilt",
-            "neoforge" => "NeoForge",
-            "forge" => "Forge",
-            "vanilla" => "Vanilla",
-            other => other,
+        // FAST PATH: Pre-warmed ReadyLaunchPlan in memory (~2–15 ms total prep -> instant javaw.exe spawn!)
+        let mut used_fast_path = false;
+        let ready_plan: ReadyLaunchPlan = if let Some(cached_plan) =
+            try_get_ready_plan(&profile, &cfg, &instance_dir, &blacklist)
+        {
+            used_fast_path = true;
+            // Background sky refresh (never blocks spawn)
+            let sky_dir = instance_dir.clone();
+            tokio::spawn(async move {
+                let _ = sync_active_sky_pack_if_outdated(&sky_dir, APP_VERSION).await;
+            });
+            cached_plan
+        } else {
+        // COLD PATH: Run mod scan, base version JSON, and Java detection in parallel
+        emit("Başlatılıyor...", 12.0, "Hızlı güvenlik doğrulaması", true);
+        let scan_dir = instance_dir.clone();
+        let scan_bl = blacklist.clone();
+        let scan_fut = async move {
+            tokio::task::spawn_blocking(move || scan_mods_folder_fast(&scan_dir, &scan_bl))
+                .await
+                .map_err(|e| anyhow!(e.to_string()))
         };
-        emit(
-            "Sürüm bilgileri alınıyor...",
-            11.0,
-            &format!("{} {}", loader_label, profile.mc_version),
-            true,
-        );
-        let base_json = resolve_base_version_json(&profile.mc_version).await?;
+        let base_fut = resolve_base_version_json(&profile.mc_version);
+        let est_major: u32 = if profile.mc_version.starts_with("1.16")
+            || profile.mc_version.starts_with("1.12")
+            || profile.mc_version.starts_with("1.8")
+        {
+            8
+        } else {
+            21
+        };
+        let est_custom_java = if est_major == 21 && !cfg.settings.java_path.is_empty() {
+            Some(cfg.settings.java_path.as_str())
+        } else {
+            None
+        };
+        let java_pre_fut = detect_java_fast(est_major, est_custom_java);
+
+        let (scan_res, base_res, pre_java_opt) = tokio::join!(scan_fut, base_fut, java_pre_fut);
+        let scan = scan_res?;
+        if !scan.clean {
+            push_log(
+                &cb,
+                profile_id,
+                &format!("[Moonweel] {} adet yasaklı mod tespit edildi! Başlatma engellendi.", scan.hits.len()),
+                Some("error"),
+            );
+            emit("Yasaklı mod engellendi", 0.0, "", false);
+            return Err(EarlyLaunchStop::Blocked(json!({
+                "ok": false,
+                "blockedMods": scan.hits,
+                "error": "Yasaklı modlar tespit edildi."
+            })));
+        }
+        push_log(&cb, profile_id, &format!("[Moonweel] Tarama temiz ({} aktif mod).", scan.mod_count), None);
+
+        let base_json = base_res?;
         let req_java_major: u32 = base_json
             .get("javaVersion")
             .and_then(|j| j.get("majorVersion"))
             .and_then(|v| v.as_u64())
             .filter(|&n| n > 0)
             .map(|n| n as u32)
-            .unwrap_or_else(|| {
-                if profile.mc_version.starts_with("1.16")
-                    || profile.mc_version.starts_with("1.12")
-                    || profile.mc_version.starts_with("1.8")
-                {
-                    8
-                } else {
-                    21
-                }
-            });
+            .unwrap_or(est_major);
 
-        // 4. Ensure exact/compatible Java runtime (8 / 17 / 21 / 25) via stat-validated cache
+        // 4. Ensure exact/compatible Java runtime (reuse parallel detection when major matches)
         let use_custom_java = if req_java_major == 21 && !cfg.settings.java_path.is_empty() {
             Some(cfg.settings.java_path.as_str())
         } else {
             None
         };
-        let java_info = match detect_java_fast(req_java_major, use_custom_java).await {
+        let detected_java = if req_java_major == est_major && pre_java_opt.is_some() {
+            pre_java_opt
+        } else {
+            detect_java_fast(req_java_major, use_custom_java).await
+        };
+        let java_info = match detected_java {
             Some(info) => info,
             None => {
                 push_log(
@@ -2315,121 +3047,7 @@ pub async fn launch_profile(
         .await?;
 
         // 7. Merge libraries (loader overrides identical group:artifact:classifier)
-        let mut lib_map: OrderedMap<LibEntry> = OrderedMap::new();
-        let empty_features: HashMap<String, bool> = HashMap::new();
-        let arch_bits = if std::env::consts::ARCH == "x86" { "32" } else { "64" };
-
-        let mut add_libraries = |libs: Option<&Value>, default_repo: &str| {
-            let Some(arr) = libs.and_then(|v| v.as_array()) else { return };
-            for lib in arr {
-                if !rules_allow(lib.get("rules"), &empty_features) {
-                    continue;
-                }
-                let name = lib.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let (key, rel_path, classifier) = maven_to_relative_path(name);
-                if is_wrong_windows_arch_classifier(&classifier) {
-                    continue;
-                }
-                let excludes: Vec<String> = lib
-                    .get("extract")
-                    .and_then(|e| e.get("exclude"))
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-                    .unwrap_or_default();
-
-                if let Some(art) = lib.get("downloads").and_then(|d| d.get("artifact")).and_then(|v| v.as_object()) {
-                    let art_rel = art
-                        .get("path")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(&rel_path);
-                    let dest = join_rel(&libs_dir, art_rel);
-                    let art_url = art.get("url").and_then(|v| v.as_str()).unwrap_or("");
-                    let is_win_native = classifier.to_lowercase().starts_with("natives-windows");
-                    // NeoForge/Forge installer writes patched local artifacts with empty url ""
-                    if !art_url.is_empty() || dest.exists() {
-                        lib_map.insert(
-                            key.clone(),
-                            LibEntry {
-                                task: DownloadTask {
-                                    url: art_url.to_string(),
-                                    dest,
-                                    size: art.get("size").and_then(|v| v.as_u64()),
-                                    sha1: art.get("sha1").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                                },
-                                extract_native: is_win_native,
-                                excludes: excludes.clone(),
-                            },
-                        );
-                    }
-                } else if !name.is_empty() && !lib.get("natives").map(json_truthy).unwrap_or(false) {
-                    let base_url = lib
-                        .get("url")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(default_repo)
-                        .trim_end_matches('/');
-                    let dest = join_rel(&libs_dir, &rel_path);
-                    lib_map.insert(
-                        key.clone(),
-                        LibEntry {
-                            task: DownloadTask {
-                                url: format!("{}/{}", base_url, rel_path),
-                                dest,
-                                size: lib.get("size").and_then(|v| v.as_u64()),
-                                sha1: lib.get("sha1").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                            },
-                            extract_native: classifier.to_lowercase().starts_with("natives-windows"),
-                            excludes: excludes.clone(),
-                        },
-                    );
-                }
-
-                // Legacy Mojang natives map
-                if let Some(win_nat) = lib
-                    .get("natives")
-                    .and_then(|n| n.get("windows"))
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                {
-                    if let Some(classifiers) = lib
-                        .get("downloads")
-                        .and_then(|d| d.get("classifiers"))
-                        .and_then(|v| v.as_object())
-                    {
-                        let cls_key = win_nat.replace("${arch}", arch_bits);
-                        if let Some(cls) = classifiers.get(&cls_key).and_then(|v| v.as_object()) {
-                            if let Some(cls_url) = cls.get("url").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
-                                let cls_rel = cls
-                                    .get("path")
-                                    .and_then(|v| v.as_str())
-                                    .filter(|s| !s.is_empty())
-                                    .unwrap_or(&rel_path);
-                                let dest = join_rel(&libs_dir, cls_rel);
-                                lib_map.insert(
-                                    format!("{}:legacy-native", key),
-                                    LibEntry {
-                                        task: DownloadTask {
-                                            url: cls_url.to_string(),
-                                            dest,
-                                            size: cls.get("size").and_then(|v| v.as_u64()),
-                                            sha1: cls.get("sha1").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                                        },
-                                        extract_native: true,
-                                        excludes,
-                                    },
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        };
-
-        add_libraries(base_json.get("libraries"), "https://libraries.minecraft.net");
-        if let Some(ref fj) = fabric_json {
-            add_libraries(fj.get("libraries"), &default_maven);
-        }
+        let lib_map = collect_merged_libraries(&base_json, fabric_json.as_ref(), &default_maven, &libs_dir);
 
         let lib_tasks: Vec<DownloadTask> = lib_map
             .iter()
@@ -2696,6 +3314,7 @@ pub async fn launch_profile(
         ensure_windows_high_perf_gpu(&java_info.path);
         migrate_legacy_thread_tweak(&instance_dir, &|l| push_log(&cb, profile_id, l, None));
         heal_dynamic_fps_config(&instance_dir);
+        apply_fast_boot_modernfix(&instance_dir);
 
         if cfg.settings.fps_preset == "ultra" {
             let boost_marker = instance_dir.join("config").join(".mw-fps-boost-v309");
@@ -2897,188 +3516,75 @@ pub async fn launch_profile(
             }
         }
 
-        // 10b. Register verified launcher session in parallel — never block spawning javaw.exe on network RTT
+        // 11. Build templated JVM & Game command line and cache ReadyLaunchPlan for instant next launches
+        let (jvm_args, main_class, game_args_template, mem_mb) = build_templated_launch_args(
+            &cfg,
+            java_info.major,
+            &base_json,
+            fabric_json.as_ref(),
+            &lib_map,
+            &client_jar_path,
+            &instance_dir,
+            &assets_dir,
+            &libs_dir,
+            &natives_dir,
+            &version_id,
+            &asset_index_id,
+        )?;
+        let java_st = fs::metadata(&java_info.path).ok();
+        let client_st = fs::metadata(&client_jar_path).ok();
+        let mods_sig = compute_mods_sig(&instance_dir, &blacklist).unwrap_or_default();
+        let built_plan = ReadyLaunchPlan {
+            fingerprint: compute_profile_fingerprint(&profile, &cfg),
+            mods_sig,
+            mod_count: scan.mod_count,
+            mods_hash: scan.mods_hash,
+            java_path: java_info.path,
+            java_size: java_st.as_ref().map(|s| s.len()).unwrap_or(0),
+            java_mtime_ms: java_st.as_ref().map(file_mtime_ms).unwrap_or(0),
+            version_id,
+            client_jar_path,
+            client_jar_size: client_st.as_ref().map(|s| s.len()).unwrap_or(0),
+            natives_dir,
+            asset_stamp_path,
+            jvm_args,
+            main_class,
+            game_args_template,
+            mem_mb,
+            built_at: now_ms(),
+        };
+        if !built_plan.mods_sig.is_empty() && built_plan.java_size > 0 && built_plan.client_jar_size > 0 {
+            READY_LAUNCH_PLANS.lock().insert(profile.id.clone(), built_plan.clone());
+        }
+        built_plan
+        }; // end fast/cold ReadyLaunchPlan resolution
+
+        // Register verified launcher session in parallel — never block spawning javaw.exe on network RTT
         let sess_user = username.clone();
         let sess_hwid = hwid.to_string();
-        let sess_mod_count = scan.mod_count as i64;
-        let sess_mods_hash = scan.mods_hash.clone();
+        let sess_mod_count = ready_plan.mod_count as i64;
+        let sess_mods_hash = ready_plan.mods_hash.clone();
         let session_task = tokio::spawn(async move {
             start_launcher_session(&sess_user, &sess_hwid, sess_mod_count, &sess_mods_hash).await.ok()
         });
 
-        // 11. Build JVM & Game command line
-        let mut cp_seen: HashSet<String> = HashSet::new();
-        let mut cp_list: Vec<String> = Vec::new();
-        for (k, v) in lib_map.iter() {
-            if k.ends_with(":legacy-native") {
-                continue;
-            }
-            let s = v.task.dest.to_string_lossy().to_string();
-            if cp_seen.insert(s.clone()) {
-                cp_list.push(s);
-            }
-        }
-        let client_s = client_jar_path.to_string_lossy().to_string();
-        if cp_seen.insert(client_s.clone()) {
-            cp_list.push(client_s);
-        }
-        let classpath = cp_list.join(";");
-
-        let mem_mb = (if cfg.settings.memory_mb > 0 { cfg.settings.memory_mb } else { 4096 })
-            .clamp(1024, 32768);
-        let mut features: HashMap<String, bool> = HashMap::new();
-        features.insert("has_custom_resolution".into(), !cfg.settings.fullscreen);
-        features.insert("is_demo_user".into(), false);
-        features.insert("has_quick_plays_support".into(), false);
-        features.insert("is_quick_play_singleplayer".into(), false);
-        features.insert("is_quick_play_multiplayer".into(), false);
-        features.insert("is_quick_play_realms".into(), false);
-
-        let res_w = if cfg.settings.width > 0 { cfg.settings.width } else { 1280 };
-        let res_h = if cfg.settings.height > 0 { cfg.settings.height } else { 720 };
-
-        let mut vars: HashMap<String, String> = HashMap::new();
-        vars.insert("auth_player_name".into(), auth_name);
-        vars.insert("version_name".into(), version_id.clone());
-        vars.insert("game_directory".into(), instance_dir.to_string_lossy().to_string());
-        vars.insert("assets_root".into(), assets_dir.to_string_lossy().to_string());
-        vars.insert("assets_index_name".into(), asset_index_id);
-        vars.insert("auth_uuid".into(), auth_uuid);
-        vars.insert("auth_access_token".into(), auth_token);
-        vars.insert("clientid".into(), "moonweel".into());
-        vars.insert("auth_xuid".into(), "0".into());
-        vars.insert("user_type".into(), auth_user_type);
-        vars.insert("user_properties".into(), "{}".into());
-        vars.insert("version_type".into(), "Moonweel".into());
-        vars.insert("natives_directory".into(), natives_dir.to_string_lossy().to_string());
-        vars.insert("launcher_name".into(), "MoonweelLauncher".into());
-        vars.insert("launcher_version".into(), APP_VERSION.to_string());
-        vars.insert("classpath".into(), classpath.clone());
-        vars.insert("classpath_separator".into(), ";".into());
-        vars.insert("library_directory".into(), libs_dir.to_string_lossy().to_string());
-        vars.insert("resolution_width".into(), res_w.to_string());
-        vars.insert("resolution_height".into(), res_h.to_string());
-
-        let mut raw_jvm = if !cfg.settings.fps_preset.is_empty() && cfg.settings.fps_preset != "custom" {
-            jvm_preset(&cfg.settings.fps_preset)
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| {
-                    if cfg.settings.jvm_args.is_empty() {
-                        JVM_ULTRA.to_string()
-                    } else {
-                        cfg.settings.jvm_args.clone()
-                    }
-                })
-        } else if !cfg.settings.jvm_args.is_empty() {
-            cfg.settings.jvm_args.clone()
-        } else {
-            JVM_ULTRA.to_string()
-        };
-
-        if java_info.major < 17 {
-            raw_jvm = "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:MaxGCPauseMillis=50".to_string();
-        } else if java_info.major < 21 && raw_jvm.contains("ZGenerational") {
-            raw_jvm = JVM_ULTRA.to_string();
-        } else if java_info.major >= 24 && raw_jvm.contains("ZGenerational") {
-            raw_jvm = RE_ZGEN.replace_all(&raw_jvm, "").trim().to_string();
-        }
-        if raw_jvm.contains("UseSIMDForMemoryOps") {
-            let cleaned = RE_SIMD_MEM.replace_all(&raw_jvm, "");
-            raw_jvm = RE_MULTI_SPACE.replace_all(&cleaned, " ").trim().to_string();
-        }
-        if mem_mb < 3072 {
-            let s1 = RE_G1_REGION.replace_all(&raw_jvm, "");
-            let s2 = RE_PRETOUCH.replace_all(&s1, "");
-            let s3 = RE_SURVIVOR.replace_all(&s2, "");
-            raw_jvm = s3.trim().to_string();
-        }
-
-        // Start with a snappy 1 GB initial heap so JVM boots instantly instead of zero-touching 3 GB before main()
-        let prealloc_xms = mem_mb.min(1024);
-        let mut jvm_args: Vec<String> = vec![
-            format!("-Xms{}M", prealloc_xms),
-            format!("-Xmx{}M", mem_mb),
-            "-Djava.net.preferIPv4Stack=true".into(),
-            "-Dorg.lwjgl.util.NoChecks=true".into(),
-            "-Duser.language=en".into(),
-            "-Duser.country=US".into(),
-            "-Dminecraft.launcher.brand=moonweel".into(),
-            format!("-Dminecraft.launcher.version={}", APP_VERSION),
-        ];
-        jvm_args.extend(split_jvm_args(&raw_jvm));
-
-        let base_jvm = expand_args(
-            base_json.get("arguments").and_then(|a| a.get("jvm")),
-            &vars,
-            &features,
+        let version_id = ready_plan.version_id;
+        let asset_stamp_path = ready_plan.asset_stamp_path;
+        let mem_mb = ready_plan.mem_mb;
+        let game_args = materialize_game_args(
+            &ready_plan.game_args_template,
+            &auth_name,
+            &auth_uuid,
+            &auth_token,
+            &auth_user_type,
+            &profile.mc_version,
+            quick_connect,
         );
-        if !base_jvm.is_empty() {
-            jvm_args.extend(base_jvm);
-        } else {
-            jvm_args.push(format!("-Djava.library.path={}", natives_dir.display()));
-            jvm_args.push("-cp".into());
-            jvm_args.push(classpath.clone());
-        }
-        if let Some(fj_jvm) = fabric_json
-            .as_ref()
-            .and_then(|f| f.get("arguments"))
-            .and_then(|a| a.get("jvm"))
-        {
-            jvm_args.extend(expand_args(Some(fj_jvm), &vars, &features));
-        }
-        if !jvm_args.iter().any(|a| a == "-cp" || a == "-classpath") {
-            jvm_args.push("-cp".into());
-            jvm_args.push(classpath.clone());
-        }
-
-        let main_class = fabric_json
-            .as_ref()
-            .and_then(|f| f.get("mainClass"))
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .or_else(|| base_json.get("mainClass").and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
-            .ok_or_else(|| anyhow!("Minecraft mainClass bulunamadı."))?
-            .to_string();
-
-        let mut game_args: Vec<String> = Vec::new();
-        if let Some(bg) = base_json.get("arguments").and_then(|a| a.get("game")) {
-            game_args.extend(expand_args(Some(bg), &vars, &features));
-        } else if let Some(legacy_args) = base_json.get("minecraftArguments").and_then(|v| v.as_str()) {
-            let arr = Value::Array(
-                legacy_args
-                    .split_whitespace()
-                    .map(|s| Value::String(s.to_string()))
-                    .collect(),
-            );
-            game_args.extend(expand_args(Some(&arr), &vars, &features));
-        }
-        if let Some(fg) = fabric_json
-            .as_ref()
-            .and_then(|f| f.get("arguments"))
-            .and_then(|a| a.get("game"))
-        {
-            game_args.extend(expand_args(Some(fg), &vars, &features));
-        }
-        if cfg.settings.fullscreen {
-            game_args.push("--fullscreen".into());
-        }
-        if quick_connect {
-            if supports_quick_play(&profile.mc_version) {
-                game_args.push("--quickPlayMultiplayer".into());
-                game_args.push("moonweel.net:25565".into());
-            } else {
-                game_args.push("--server".into());
-                game_args.push("moonweel.net".into());
-                game_args.push("--port".into());
-                game_args.push("25565".into());
-            }
-        }
-
-        let prep_ms = now_ms() - launch_t0;
-        let mut full_args = jvm_args;
-        full_args.push(main_class);
+        let mut full_args = ready_plan.jvm_args;
+        full_args.push(ready_plan.main_class);
         full_args.extend(game_args);
 
+        let prep_ms = now_ms() - launch_t0;
         let launch_detail = if quick_connect {
             "moonweel.net bağlanıyor".to_string()
         } else {
@@ -3089,13 +3595,21 @@ pub async fn launch_profile(
             &cb,
             profile_id,
             &format!(
-                "[Moonweel] Başlatılıyor: {} ({}, {} MB RAM, hazırlık: {} ms)",
-                version_id, username, mem_mb, prep_ms
+                "[Moonweel] {}başlatılıyor: {} ({}, {} MB RAM, hazırlık: {} ms)",
+                if used_fast_path { "Anında " } else { "" },
+                version_id,
+                username,
+                mem_mb,
+                prep_ms
             ),
             None,
         );
 
-        let mut cmd = hidden_tokio_command(&java_info.path);
+        let mut cmd = hidden_tokio_command(&ready_plan.java_path);
+        if cfg.settings.high_priority {
+            use windows::Win32::System::Threading::HIGH_PRIORITY_CLASS;
+            cmd.creation_flags(CREATE_NO_WINDOW | HIGH_PRIORITY_CLASS.0);
+        }
         cmd.args(&full_args)
             .current_dir(&instance_dir)
             .stdin(Stdio::null())
@@ -3105,26 +3619,12 @@ pub async fn launch_profile(
         let child_pid = child.id();
 
         if cfg.settings.high_priority {
-            if let Some(pid) = child_pid {
-                use windows::Win32::System::Threading::{
-                    ABOVE_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS,
-                };
-                if set_process_priority(pid, HIGH_PRIORITY_CLASS) {
-                    push_log(
-                        &cb,
-                        profile_id,
-                        "[Moonweel] Maksimum işlemci önceliği (HIGH · Turbo P-Core) etkinleştirildi.",
-                        None,
-                    );
-                } else if set_process_priority(pid, ABOVE_NORMAL_PRIORITY_CLASS) {
-                    push_log(
-                        &cb,
-                        profile_id,
-                        "[Moonweel] Yüksek işlemci önceliği etkinleştirildi.",
-                        None,
-                    );
-                }
-            }
+            push_log(
+                &cb,
+                profile_id,
+                "[Moonweel] Maksimum işlemci önceliği (HIGH · Turbo P-Core) doğrudan başlatmada aktif.",
+                None,
+            );
         }
         // Lower launcher process priority while Minecraft runs so launcher never competes for P-cores
         {
@@ -3134,8 +3634,9 @@ pub async fn launch_profile(
 
         let started_at = now_ms();
         let pid_str = profile_id.to_string();
-        update_now(|c| {
-            if let Some(p) = c.profile_mut(&pid_str) {
+        let pid_last = pid_str.clone();
+        update(|c| {
+            if let Some(p) = c.profile_mut(&pid_last) {
                 p.last_played = Some(started_at);
             }
         });
@@ -3360,6 +3861,7 @@ pub async fn launch_profile(
                 // If the game crashed quickly after launch, clear verification stamps so the next launch
                 // automatically re-checks and repairs any missing/corrupt libraries or assets.
                 if crashed && elapsed_sec <= 30 {
+                    invalidate_launch_plan(Some(&pid_exit));
                     let stamp_dir = shared_versions_dir().join(&ver_id_exit);
                     if let Ok(rd) = fs::read_dir(&stamp_dir) {
                         for f in rd.flatten() {

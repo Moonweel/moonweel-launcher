@@ -467,11 +467,20 @@ export default function App() {
 
   const handleLaunch = async (profileId: string, quickConnect = false) => {
     lastLaunchConnectRef.current = quickConnect;
-    const r = await window.moonweel.launch(profileId, quickConnect);
+    setLaunching((prev) => (prev.includes(profileId) ? prev : [...prev, profileId]));
+    let r: any;
+    try {
+      r = await window.moonweel.launch(profileId, quickConnect);
+    } catch (e: any) {
+      setLaunching((prev) => prev.filter((id) => id !== profileId));
+      notify('error', e?.message || 'Başlatma hatası.');
+      return;
+    }
     if (r?.ok) {
       notify('success', quickConnect ? 'Minecraft başlatılıyor · moonweel.net’e bağlanılıyor!' : 'Minecraft ana menüsü başlatılıyor!');
       return;
     }
+    setLaunching((prev) => prev.filter((id) => id !== profileId));
     if (r?.blockedMods && r.blockedMods.length > 0) {
       setBlockedModalHits(r.blockedMods);
       return;

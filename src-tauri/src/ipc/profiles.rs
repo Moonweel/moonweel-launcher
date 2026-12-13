@@ -249,6 +249,8 @@ pub fn profile_update(args: &[Value]) -> Result<Value, String> {
 
     match updated {
         Some(cfg) => {
+            mw_mc::launcher::invalidate_launch_plan(Some(&profile_id));
+            mw_mc::launcher::warm_launch_environment();
             emit_state();
             Ok(json!({ "ok": true, "config": sanitize_config_for_renderer(&cfg) }))
         }
@@ -267,6 +269,7 @@ pub fn profile_select(args: &[Value]) -> Result<Value, String> {
         }
     });
     if changed {
+        mw_mc::launcher::warm_launch_environment();
         emit_state();
     }
     Ok(json!({ "ok": true, "activeProfileId": active_id }))

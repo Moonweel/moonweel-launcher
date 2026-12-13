@@ -25,7 +25,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
   useEffect(() => {
     const prefersReduced =
       reduced || (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-    const t = setTimeout(() => setMinElapsed(true), prefersReduced ? 60 : 380);
+    const t = setTimeout(() => setMinElapsed(true), prefersReduced ? 30 : 100);
     return () => clearTimeout(t);
   }, [reduced]);
 
@@ -36,7 +36,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
 
   useEffect(() => {
     if (!exiting) return;
-    const doneTimer = setTimeout(onDone, reduced ? 100 : 240);
+    const doneTimer = setTimeout(onDone, reduced ? 60 : 140);
     return () => clearTimeout(doneTimer);
   }, [exiting, reduced, onDone]);
 
@@ -44,7 +44,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({
     <div
       data-testid="splash-intro"
       onClick={() => ready && setExiting(true)}
-      className={`mw-hero-keep-dark fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden select-none bg-[#050811] transition-[opacity,transform] duration-[240ms] ease-out ${
+      className={`mw-hero-keep-dark fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden select-none bg-[#050811] transition-[opacity,transform] duration-[140ms] ease-out ${
         exiting ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >
