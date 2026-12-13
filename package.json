@@ -1,6 +1,6 @@
 {
   "name": "moonweel-launcher",
-  "version": "3.0.20",
+  "version": "4.0.0",
   "description": "Moonweel Client v3.0 — Minecraft içi Native PvP Client & HUD Editörü, gerçek F11 tam ekran FPS motoru, 3D Skin Stüdyosu ve 1x Amethyst Key ödülü.",
   "author": "Moonweel Network",
   "license": "GPL-3.0-or-later",
@@ -19,12 +19,17 @@
     "build": "npm run prepare-build && npm run build:electron && npm run build:web",
     "clean:releases": "node scripts/clean-old-releases.mjs",
     "dist:win": "npm run build && electron-builder --win nsis --x64 && npm run clean:releases",
-    "pack:dir": "npm run build && electron-builder --dir --x64"
+    "pack:dir": "npm run build && electron-builder --dir --x64",
+    "tauri": "tauri",
+    "dev:rust": "tauri dev",
+    "dist:rust": "tauri build --bundles nsis"
   },
   "dependencies": {
     "adm-zip": "^0.5.16"
   },
   "devDependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/adm-zip": "^0.5.7",
     "@types/node": "^22.13.10",
     "@types/react": "^19.0.10",

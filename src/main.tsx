@@ -5,6 +5,9 @@ import { OverlayView } from './components/OverlayView';
 import { MusicHud } from './components/MusicHud';
 import { LyricsHud } from './components/LyricsHud';
 import './index.css';
+import { installTauriBridge } from './tauriBridge';
+
+installTauriBridge();
 
 const params = new URLSearchParams(window.location.search);
 const isOverlay = params.get('overlay') === '1';

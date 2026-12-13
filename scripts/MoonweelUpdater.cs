@@ -306,13 +306,14 @@ namespace MoonweelUpdater
             // 3. Wait up to 8s until all core installDir binaries are completely unlocked.
             string asarPath = Path.Combine(installDir, "resources", "app.asar");
             string mediaPath = Path.Combine(installDir, "resources", "moonweel-media.exe");
+            string mediaRootPath = Path.Combine(installDir, "moonweel-media.exe");
             for (int i = 0; i < 40; i++)
             {
-                if (IsFileUnlocked(relaunchExe) && IsFileUnlocked(asarPath) && IsFileUnlocked(mediaPath)) break;
+                if (IsFileUnlocked(relaunchExe) && IsFileUnlocked(asarPath) && IsFileUnlocked(mediaPath) && IsFileUnlocked(mediaRootPath)) break;
                 if (i == 15) KillHelperProcesses("moonweel-media", watchDirs, true);
                 Thread.Sleep(200);
             }
-            Log("Locks after wait: exe=" + IsFileUnlocked(relaunchExe) + " asar=" + IsFileUnlocked(asarPath) + " media=" + IsFileUnlocked(mediaPath));
+            Log("Locks after wait: exe=" + IsFileUnlocked(relaunchExe) + " asar=" + IsFileUnlocked(asarPath) + " media=" + IsFileUnlocked(mediaPath) + " mediaRoot=" + IsFileUnlocked(mediaRootPath));
 
             // 4. Launch NSIS installer silently (/D MUST be unquoted and the very last argument per NSIS spec).
             string trimmedDir = installDir.TrimEnd('\\');

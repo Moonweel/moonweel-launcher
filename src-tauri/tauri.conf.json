@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Moonweel Launcher",
+  "mainBinaryName": "Moonweel Launcher",
+  "version": "4.0.0",
+  "identifier": "net.moonweel.launcher",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build:web",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Moonweel Network",
+    "copyright": "Copyright © 2026 Moonweel Network",
+    "category": "Game",
+    "shortDescription": "Moonweel Launcher",
+    "longDescription": "Moonweel Client v4 — Rust tabanlı ultra hızlı Minecraft launcher.",
+    "homepage": "https://moonweel.net/launcher/",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": {
+      "../build/moonweel-bridge-3.0.7.jar": "moonweel-bridge-3.0.7.jar",
+      "../build/moonweel-media.exe": "moonweel-media.exe",
+      "../build/moonweel-updater.exe": "moonweel-updater.exe",
+      "../build/icon.ico": "icon.ico",
+      "../build/icon.png": "icon.png"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Turkish", "English"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "startMenuFolder": "Moonweel Launcher",
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
+  }
+}
